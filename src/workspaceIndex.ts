@@ -5,6 +5,7 @@ import { analyzeHtmlRubySource, analyzeRubySource, FileSymbolTable, ScopeNode, S
 export { analyzeHtmlRubySource } from './symbolAnalyzer';
 
 const UPDATE_DELAY_MS = 250;
+type ReadFile = (uri: vscode.Uri) => Thenable<Uint8Array>;
 
 function fileKey(filePath: string): string {
 	const resolved = path.resolve(filePath);
@@ -24,8 +25,11 @@ export class WorkspaceIndex implements vscode.Disposable {
 	private readonly tables = new Map<string, FileSymbolTable>();
 	private readonly disposables: vscode.Disposable[] = [];
 	private readonly pending = new Map<string, NodeJS.Timeout>();
+	private readonly generations = new Map<string, number>();
 	private initialization: Promise<void> | undefined;
 	private disposed = false;
+
+	constructor(private readonly readFile: ReadFile = uri => vscode.workspace.fs.readFile(uri)) {}
 
 	async initialize(): Promise<void> {
 		if (this.initialization) {
@@ -201,41 +205,51 @@ export class WorkspaceIndex implements vscode.Disposable {
 			return;
 		}
 		const key = fileKey(document.uri.fsPath);
+		const generation = this.nextGeneration(key);
 		const existing = this.pending.get(key);
 		if (existing) {
 			clearTimeout(existing);
 		}
 		this.pending.set(key, setTimeout(() => {
 			this.pending.delete(key);
-			void this.updateDocument(document);
+			void this.updateDocument(document, generation);
 		}, UPDATE_DELAY_MS));
 	}
 
-	private async updateDocument(document: vscode.TextDocument): Promise<void> {
+	private async updateDocument(document: vscode.TextDocument, generation = this.nextGeneration(fileKey(document.uri.fsPath))): Promise<void> {
 		if (!rubyDocument(document) || this.disposed) {
 			return;
 		}
 		const extension = extensionOf(document.uri.fsPath);
-		this.tables.set(
-			fileKey(document.uri.fsPath),
-			extension === '.html'
-				? analyzeHtmlRubySource(document.uri.fsPath, document.getText())
-				: analyzeRubySource(document.uri.fsPath, document.getText())
-		);
+		const table = extension === '.html'
+			? analyzeHtmlRubySource(document.uri.fsPath, document.getText())
+			: analyzeRubySource(document.uri.fsPath, document.getText());
+		const key = fileKey(document.uri.fsPath);
+		if (!this.disposed && this.generations.get(key) === generation) {
+			this.tables.set(key, table);
+		}
 	}
 
 	private async updateFile(uri: vscode.Uri): Promise<void> {
 		if (uri.scheme !== 'file' || this.disposed) {
 			return;
 		}
+		const key = fileKey(uri.fsPath);
+		const generation = this.nextGeneration(key);
 		const openDocument = vscode.workspace.textDocuments.find(document => document.uri.toString() === uri.toString());
 		if (openDocument) {
-			await this.updateDocument(openDocument);
+			await this.updateDocument(openDocument, generation);
 			return;
 		}
-		const bytes = await vscode.workspace.fs.readFile(uri);
-		if (!this.disposed) {
-			this.tables.set(fileKey(uri.fsPath), analyzeRubySource(uri.fsPath, Buffer.from(bytes).toString('utf8')));
+		let bytes: Uint8Array;
+		try {
+			bytes = await this.readFile(uri);
+		} catch (error) {
+			console.warn(`Failed to index Ruby file "${uri.fsPath}":`, error);
+			return;
+		}
+		if (!this.disposed && this.generations.get(key) === generation) {
+			this.tables.set(key, analyzeRubySource(uri.fsPath, Buffer.from(bytes).toString('utf8')));
 		}
 	}
 
@@ -253,12 +267,19 @@ export class WorkspaceIndex implements vscode.Disposable {
 
 	private remove(filePath: string): void {
 		const key = fileKey(filePath);
+		this.nextGeneration(key);
 		const timer = this.pending.get(key);
 		if (timer) {
 			clearTimeout(timer);
 			this.pending.delete(key);
 		}
 		this.tables.delete(key);
+	}
+
+	private nextGeneration(key: string): number {
+		const generation = (this.generations.get(key) ?? 0) + 1;
+		this.generations.set(key, generation);
+		return generation;
 	}
 
 	dispose(): void {

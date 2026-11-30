@@ -4,6 +4,16 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { WorkspaceIndex } from '../workspaceIndex';
 
+function updateFile(index: WorkspaceIndex, uri: vscode.Uri): Promise<void> {
+	const update = Reflect.get(index, 'updateFile') as (uri: vscode.Uri) => Promise<void>;
+	return Reflect.apply(update, index, [uri]) as Promise<void>;
+}
+
+function updateDocument(index: WorkspaceIndex, document: vscode.TextDocument): Promise<void> {
+	const update = Reflect.get(index, 'updateDocument') as (document: vscode.TextDocument) => Promise<void>;
+	return Reflect.apply(update, index, [document]) as Promise<void>;
+}
+
 suite('Workspace symbol index', () => {
 	test('keeps locals inside Ruby local scope boundaries', async () => {
 		const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? path.resolve(__dirname, '..', '..');
@@ -47,6 +57,61 @@ suite('Workspace symbol index', () => {
 		} finally {
 			index.dispose();
 			rmSync(file, { force: true });
+		}
+	});
+
+	test('does not let stale disk reads overwrite newer document or removal state', async () => {
+		const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? path.resolve(__dirname, '..', '..');
+		const firstFile = path.join(workspaceRoot, `workspace-index-race-document-${process.pid}.rb`);
+		const secondFile = path.join(workspaceRoot, `workspace-index-race-remove-${process.pid}.rb`);
+		let release: (() => void) | undefined;
+		const gate = new Promise<void>(resolve => { release = resolve; });
+		const index = new WorkspaceIndex(async () => {
+			await gate;
+			return Buffer.from('old_value = 1');
+		});
+		writeFileSync(firstFile, 'old_value = 1');
+		writeFileSync(secondFile, 'old_value = 1');
+
+		try {
+			const firstRead = updateFile(index, vscode.Uri.file(firstFile));
+			const secondRead = updateFile(index, vscode.Uri.file(secondFile));
+			const document = await vscode.workspace.openTextDocument(vscode.Uri.file(firstFile));
+			const edit = new vscode.WorkspaceEdit();
+			edit.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)),
+				'new_value = 2');
+			assert.ok(await vscode.workspace.applyEdit(edit));
+			await updateDocument(index, document);
+
+			const remove = Reflect.get(index, 'remove') as (filePath: string) => void;
+			Reflect.apply(remove, index, [secondFile]);
+			release!();
+			await Promise.all([firstRead, secondRead]);
+
+			assert.strictEqual(index.findSymbol(firstFile, 1, 'new_value')?.kind, 'lvar');
+			assert.strictEqual(index.findSymbol(firstFile, 1, 'old_value'), undefined);
+			assert.deepStrictEqual(index.getScopeAt(secondFile, 1), []);
+		} finally {
+			release?.();
+			index.dispose();
+			rmSync(firstFile, { force: true });
+			rmSync(secondFile, { force: true });
+		}
+	});
+
+	test('isolates file read failures from index updates', async () => {
+		const file = path.join(
+			vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? path.resolve(__dirname, '..', '..'),
+			`workspace-index-unreadable-${process.pid}.rb`
+		);
+		const index = new WorkspaceIndex(async () => {
+			throw vscode.FileSystemError.NoPermissions(file);
+		});
+		try {
+			await updateFile(index, vscode.Uri.file(file));
+			assert.deepStrictEqual(index.getScopeAt(file, 1), []);
+		} finally {
+			index.dispose();
 		}
 	});
 });

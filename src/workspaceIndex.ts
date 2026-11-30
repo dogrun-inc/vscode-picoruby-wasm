@@ -126,27 +126,24 @@ export class WorkspaceIndex implements vscode.Disposable {
 			return undefined;
 		}
 		const scopes = this.getScopeAt(filePath, line);
-		const symbolKinds: SymbolKind[] = name.startsWith('@@')
-			? ['cvar']
-			: name.startsWith('@')
-				? ['ivar']
-				: /^[A-Z]/.test(name)
-					? ['constant', 'class', 'module']
-					: ['param', 'lvar', 'method'];
+		const symbolKinds = this.getSymbolKinds(name);
 
+		let localsVisible = true;
 		for (const scope of [...scopes].reverse()) {
-			const symbol = this.findByKind(scope.symbols, name, symbolKinds);
+			let kinds = symbolKinds;
+			if (!localsVisible) {
+				kinds = kinds.filter(kind => kind !== 'lvar' && kind !== 'param');
+			}
+			const symbol = this.findByKind(scope.symbols, name, kinds);
 			if (symbol) {
 				return symbol;
 			}
+			if (scope.type === 'method' || scope.type === 'class' || scope.type === 'module') {
+				localsVisible = false;
+			}
 		}
-		const sharedKinds = name.startsWith('@@')
-			? (['cvar'] as const)
-			: name.startsWith('@')
-				? (['ivar'] as const)
-				: /^[A-Z]/.test(name)
-					? (['constant', 'class', 'module'] as const)
-					: (['method'] as const);
+
+		const sharedKinds = this.getSymbolKinds(name, true);
 		const currentFileSymbol = this.findInTree(table.rootScope, name, [...sharedKinds]);
 		if (currentFileSymbol) {
 			return currentFileSymbol;
@@ -162,6 +159,17 @@ export class WorkspaceIndex implements vscode.Disposable {
 			}
 		}
 		return undefined;
+	}
+
+	private getSymbolKinds(name: string, isSharedKind: boolean = false): SymbolInfo['kind'][] {
+		if (name.startsWith('@@')) {
+			return ['cvar'];
+		} else if (name.startsWith('@')) {
+			return ['ivar'];
+		} else if (/^[A-Z]/.test(name)) {
+			return ['constant', 'class', 'module'];
+		}
+		return isSharedKind ? ['method'] : ['param', 'lvar', 'method'];
 	}
 
 	private findByKind(symbols: SymbolInfo[], name: string, kinds: SymbolInfo['kind'][]): SymbolInfo | undefined {
@@ -265,5 +273,3 @@ export class WorkspaceIndex implements vscode.Disposable {
 		this.tables.clear();
 	}
 }
-
-type SymbolKind = SymbolInfo['kind'];

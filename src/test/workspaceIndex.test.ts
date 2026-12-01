@@ -114,4 +114,33 @@ suite('Workspace symbol index', () => {
 			index.dispose();
 		}
 	});
+
+	test('reloads disk content when a dirty Ruby document closes before its debounce', async () => {
+		const file = path.join(
+			vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? path.resolve(__dirname, '..', '..'),
+			`workspace-index-close-${process.pid}.rb`
+		);
+		writeFileSync(file, 'saved_value = 1');
+		const index = new WorkspaceIndex();
+
+		try {
+			await index.initialize();
+			const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+			await vscode.window.showTextDocument(document);
+			const edit = new vscode.WorkspaceEdit();
+			edit.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)),
+				'discarded_value = 2');
+			assert.ok(await vscode.workspace.applyEdit(edit));
+			assert.strictEqual(document.isDirty, true);
+
+			await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+			await new Promise(resolve => setTimeout(resolve, 350));
+
+			assert.strictEqual(index.findSymbol(file, 1, 'saved_value')?.kind, 'lvar');
+			assert.strictEqual(index.findSymbol(file, 1, 'discarded_value'), undefined);
+		} finally {
+			index.dispose();
+			rmSync(file, { force: true });
+		}
+	});
 });

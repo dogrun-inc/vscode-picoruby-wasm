@@ -261,6 +261,7 @@ export class WorkspaceIndex implements vscode.Disposable {
 		if (extension === '.html') {
 			this.remove(document.uri.fsPath);
 		} else if (extension === '.rb') {
+			this.remove(document.uri.fsPath);
 			void this.updateFile(document.uri);
 		}
 	}

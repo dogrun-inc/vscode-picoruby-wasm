@@ -464,7 +464,11 @@ function inferFromTokens(tokens: Token[], methodReturns: Map<string, string>): s
 	}
 	const callStart = useful[0]?.value === 'self' && useful[1]?.value === '.' ? 2 : 0;
 	if (useful[callStart]?.kind === 'identifier') {
-		const callName = useful[callStart].value;
+		let callName = useful[callStart].value;
+		const suffix = useful[callStart + 1]?.value;
+		if (suffix === '?' || suffix === '!') {
+			callName += suffix;
+		}
 		return methodReturns.get(callName);
 	}
 	return undefined;

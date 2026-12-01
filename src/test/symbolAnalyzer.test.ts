@@ -335,6 +335,34 @@ testSuite('Symbol analyzer', () => {
 		assert.strictEqual(findSymbol(table.rootScope, 'VALUE')?.rawComment, 'Constant documentation');
 	});
 
+	test('uses predicate and bang suffixes for documented method return inference', () => {
+		const source = [
+			'# @return [User]',
+			'def current_user?',
+			'end',
+			'# @return [Record]',
+			'def save!',
+			'end',
+			'# @return [Session]',
+			'def current_session',
+			'end',
+			'direct_predicate = current_user?',
+			'self_predicate = self.current_user?',
+			'direct_bang = save!',
+			'self_bang = self.save!',
+			'plain = current_session',
+			'unknown = undocumented!'
+		].join('\n');
+		const table = analyzeRubySource('predicate.rb', source);
+
+		assert.strictEqual(findSymbol(table.rootScope, 'direct_predicate')?.inferredType, 'User');
+		assert.strictEqual(findSymbol(table.rootScope, 'self_predicate')?.inferredType, 'User');
+		assert.strictEqual(findSymbol(table.rootScope, 'direct_bang')?.inferredType, 'Record');
+		assert.strictEqual(findSymbol(table.rootScope, 'self_bang')?.inferredType, 'Record');
+		assert.strictEqual(findSymbol(table.rootScope, 'plain')?.inferredType, 'Session');
+		assert.strictEqual(findSymbol(table.rootScope, 'unknown')?.inferredType, undefined);
+	});
+
 	test('handles empty source, stale comments, duplicate lines, and line offsets', () => {
 		const table = analyzeRubySource('edge.rb', '# stale\n\nVALUE = 1; VALUE = 2', 4);
 		const empty = analyzeRubySource('empty.rb', '');

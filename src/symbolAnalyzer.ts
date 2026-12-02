@@ -614,9 +614,10 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 			let definition = readQualifiedName(tokens, qualifiedIndex);
 			let definitionToken = tokens[qualifiedIndex];
 			let params: string[] = [];
-			if (value === 'def' && definitionToken?.value === 'self' && tokens[qualifiedIndex + 1]?.value === '.') {
-				definitionToken = tokens[qualifiedIndex + 2];
-				definition = { name: `self.${definitionToken?.value ?? ''}`, next: qualifiedIndex + 3 };
+			if (value === 'def' && tokens[definition.next]?.value === '.' && isNameToken(tokens[definition.next + 1])) {
+				const methodToken = tokens[definition.next + 1];
+				definition = { name: `${definition.name}.${methodToken.value}`, next: definition.next + 2 };
+				definitionToken = methodToken;
 			}
 			if (!isNameToken(definitionToken) || !definition.name) {
 				pendingComments.length = 0;

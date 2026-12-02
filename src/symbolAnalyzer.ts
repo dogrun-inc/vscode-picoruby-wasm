@@ -647,9 +647,9 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 				}
 			}
 			if (value === 'def') {
-				const paramsIndex = tokens.findIndex((candidate, candidateIndex) =>
-					candidateIndex >= definition.next && candidate.line === token.line && candidate.value === '(');
-				params = paramsIndex === -1 ? parseBareParams(tokens, definition.next) : parseParams(tokens, paramsIndex);
+				params = tokens[definition.next]?.value === '('
+					? parseParams(tokens, definition.next)
+					: parseBareParams(tokens, definition.next);
 				symbol.params = params;
 				const methodReturn = rawComment ? METHOD_RETURNS.exec(rawComment)?.[1].trim() : undefined;
 				if (methodReturn) {

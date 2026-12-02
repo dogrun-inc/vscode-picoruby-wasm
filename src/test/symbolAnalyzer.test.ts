@@ -182,6 +182,59 @@ testSuite('Symbol analyzer', () => {
 		assert.strictEqual(record.symbols.find(symbol => symbol.name === 'LIMIT')?.kind, 'constant');
 	});
 
+	test('records singleton methods with arbitrary and namespaced receivers', () => {
+		const source = [
+			'class Service',
+			'  def service.charge?(amount)',
+			'  end',
+			'  def Wallet.credit(amount)',
+			'  end',
+			'  def Payments::Wallet.debit amount',
+			'  end',
+			'  def Wallet::refund(amount)',
+			'  end',
+			'end'
+		].join('\n');
+		const table = analyzeRubySource('singleton.rb', source);
+		const service = child(table.rootScope, 'class', 'Service');
+		const expected = [
+			['service.charge?', ['amount']],
+			['Wallet.credit', ['amount']],
+			['Payments::Wallet.debit', ['amount']],
+			['Wallet::refund', ['amount']]
+		] as const;
+
+		for (const [name, params] of expected) {
+			const symbol = service.symbols.find(candidate => candidate.name === name);
+			assert.ok(symbol);
+			assert.deepStrictEqual(symbol.params, [...params]);
+			assert.strictEqual(symbol.kind, 'method');
+			assert.strictEqual(child(service, 'method', name).name, name);
+		}
+		assert.strictEqual(service.symbols.find(symbol => symbol.name === 'service.charge?')?.column, 14);
+	});
+
+	test('only treats a method-name-adjacent parenthesis as the parameter opener', () => {
+		const source = [
+			'def configure value = build(1)',
+			'end',
+			'def transform(input = wrap(1), mode: decorate(2))',
+			'end',
+			'def create(value)',
+			'end'
+		].join('\n');
+		const table = analyzeRubySource('parameters.rb', source);
+
+		assert.deepStrictEqual(
+			table.rootScope.symbols.map(symbol => [symbol.name, symbol.params]),
+			[
+				['configure', ['value']],
+				['transform', ['input', 'mode']],
+				['create', ['value']]
+			]
+		);
+	});
+
 	test('keeps multiline strings opaque through LF, CRLF, and escaped newlines', () => {
 		const source = [
 			'def render',

@@ -416,6 +416,39 @@ testSuite('Symbol analyzer', () => {
 		assert.strictEqual(findSymbol(table.rootScope, 'unknown')?.inferredType, undefined);
 	});
 
+	test('resolves documented returns within their owning scope', () => {
+		const source = [
+			'class A',
+			'  before = value',
+			'  # @return [AValue]',
+			'  def value',
+			'  end',
+			'  def build',
+			'    inside_method = value',
+			'  end',
+			'end',
+			'class B',
+			'  before = value',
+			'  # @return [BValue]',
+			'  def value',
+			'  end',
+			'end',
+			'global = value',
+			'# @return [GlobalValue]',
+			'def value',
+			'end'
+		].join('\n');
+		const table = analyzeRubySource('scoped-returns.rb', source);
+		const classA = child(table.rootScope, 'class', 'A');
+		const classB = child(table.rootScope, 'class', 'B');
+		const build = child(classA, 'method', 'build');
+
+		assert.strictEqual(classA.symbols.find(symbol => symbol.name === 'before')?.inferredType, 'AValue');
+		assert.strictEqual(build.symbols.find(symbol => symbol.name === 'inside_method')?.inferredType, 'AValue');
+		assert.strictEqual(classB.symbols.find(symbol => symbol.name === 'before')?.inferredType, 'BValue');
+		assert.strictEqual(table.rootScope.symbols.find(symbol => symbol.name === 'global')?.inferredType, 'GlobalValue');
+	});
+
 	test('handles empty source, stale comments, duplicate lines, and line offsets', () => {
 		const table = analyzeRubySource('edge.rb', '# stale\n\nVALUE = 1; VALUE = 2', 4);
 		const empty = analyzeRubySource('empty.rb', '');

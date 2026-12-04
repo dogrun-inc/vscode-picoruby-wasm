@@ -429,7 +429,11 @@ function parseBareParams(tokens: Token[], start: number): string[] {
  * Supports literals, constructor calls, and methods whose leading YARD
  * `@return [Type]` comment was registered during this scan.
  */
-function inferFromTokens(tokens: Token[], methodReturns: Map<string, string>): string | undefined {
+function inferFromTokens(
+	tokens: Token[],
+	methodReturns: Map<ScopeNode, Map<string, string>>,
+	scope: ScopeNode
+): string | undefined {
 	const useful = tokens.filter(token => token.kind !== 'newline');
 	if (useful.length === 0) {
 		return undefined;
@@ -469,7 +473,7 @@ function inferFromTokens(tokens: Token[], methodReturns: Map<string, string>): s
 		if (suffix === '?' || suffix === '!') {
 			callName += suffix;
 		}
-		return methodReturns.get(callName);
+		return methodReturns.get(scope)?.get(callName);
 	}
 	return undefined;
 }
@@ -531,8 +535,9 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 	const tokens = tokenize(source, lineOffset);
 	const frames: ScopeFrame[] = [{ scope: root, closer: 'end', createsScope: true, openedOnLine: root.startLine }];
 	const pendingComments: { line: number; text: string }[] = [];
-	const methodReturns = new Map<string, string>();
-	const deferred: Array<{ symbol: SymbolInfo; tokens: Token[] }> = [];
+	const methodReturns = new Map<ScopeNode, Map<string, string>>();
+	const scopeParents = new Map<ScopeNode, ScopeNode>();
+	const deferred: Array<{ symbol: SymbolInfo; tokens: Token[]; scope: ScopeNode }> = [];
 	let lineStart = 0;
 	let lineHasCode = false;
 
@@ -544,6 +549,13 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 			}
 		}
 		return root;
+	};
+	const methodOwnerScope = (scope: ScopeNode): ScopeNode => {
+		let owner = scope;
+		while (owner.type === 'method' || owner.type === 'block') {
+			owner = scopeParents.get(owner) ?? root;
+		}
+		return owner;
 	};
 	/** Consumes a contiguous comment block only when it directly precedes `line`. */
 	const consumeComment = (line: number): string | undefined => {
@@ -653,7 +665,9 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 				symbol.params = params;
 				const methodReturn = rawComment ? METHOD_RETURNS.exec(rawComment)?.[1].trim() : undefined;
 				if (methodReturn) {
-					methodReturns.set(definitionName.replace(/^self\./, ''), methodReturn);
+					const returns = methodReturns.get(scope) ?? new Map<string, string>();
+					returns.set(definitionName.replace(/^self\./, ''), methodReturn);
+					methodReturns.set(scope, returns);
 				}
 			}
 			addUniqueSymbol(scope, symbol);
@@ -666,6 +680,7 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 				children: []
 			};
 			scope.children.push(child);
+			scopeParents.set(child, scope);
 			frames.push({ scope: child, closer: 'end', createsScope: true, openedOnLine: token.line });
 			if (value === 'def') {
 				for (const param of params) {
@@ -706,6 +721,7 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 				children: []
 			};
 			scope.children.push(child);
+			scopeParents.set(child, scope);
 			frames.push({ scope: child, closer: 'end', createsScope: true, openedOnLine: token.line });
 			pendingComments.length = 0;
 			continue;
@@ -722,6 +738,7 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 					children: []
 				};
 				scope.children.push(child);
+				scopeParents.set(child, scope);
 				frames.push({ scope: child, closer: 'brace', createsScope: true, openedOnLine: token.line });
 			} else {
 				frames.push({ scope, closer: 'brace', createsScope: false, openedOnLine: token.line });
@@ -762,21 +779,21 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 				kind,
 				line: token.line,
 				column: token.column,
-				inferredType: inferFromTokens(tokens.slice(index + 2, end), methodReturns),
+				inferredType: inferFromTokens(tokens.slice(index + 2, end), methodReturns, methodOwnerScope(scope)),
 				rawComment: kind === 'constant' ? consumeComment(token.line) : undefined
 			};
 			if (kind !== 'constant') {
 				pendingComments.length = 0;
 			}
 			addUniqueSymbol(scope, symbol);
-			deferred.push({ symbol, tokens: tokens.slice(index + 2, end) });
+			deferred.push({ symbol, tokens: tokens.slice(index + 2, end), scope: methodOwnerScope(scope) });
 		} else if (kind === undefined && token.kind !== 'newline') {
 			consumeComment(token.line);
 		}
 	}
 
 	for (const item of deferred) {
-		item.symbol.inferredType ??= inferFromTokens(item.tokens, methodReturns);
+		item.symbol.inferredType ??= inferFromTokens(item.tokens, methodReturns, item.scope);
 	}
 	for (let index = frames.length - 1; index > 0; index--) {
 		if (frames[index].createsScope) {

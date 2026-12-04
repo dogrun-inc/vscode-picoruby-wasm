@@ -355,6 +355,32 @@ testSuite('Symbol analyzer', () => {
 		assert.strictEqual(method.symbols.find(symbol => symbol.name === 'hashes')?.inferredType, 'Hash');
 	});
 
+	test('only parses block parameters at the opening pipe', () => {
+		const source = [
+			'def transform(items, mask)',
+			'  items.map do |do_item|',
+			'    combined = do_item | mask',
+			'  end',
+			'  items.map { |brace_item| brace_item | mask }',
+			'  items.each do',
+			'    no_params = true',
+			'  end',
+			'end'
+		].join('\n');
+		const table = analyzeRubySource('block-params.rb', source);
+		const method = child(table.rootScope, 'method', 'transform');
+		const doBlock = method.children[0];
+		const braceBlock = method.children[1];
+		const noParamsBlock = method.children[2];
+
+		assert.deepStrictEqual(doBlock.symbols.map(symbol => symbol.name), ['do_item', 'combined']);
+		assert.deepStrictEqual(braceBlock.symbols.map(symbol => symbol.name), ['brace_item']);
+		assert.deepStrictEqual(noParamsBlock.symbols.map(symbol => symbol.name), ['no_params']);
+		assert.strictEqual(doBlock.symbols.find(symbol => symbol.name === 'do_item')?.kind, 'param');
+		assert.strictEqual(doBlock.symbols.find(symbol => symbol.name === 'mask'), undefined);
+		assert.strictEqual(braceBlock.symbols.find(symbol => symbol.name === 'mask'), undefined);
+	});
+
 	test('infers every supported assignment form and defers documented returns', () => {
 		const source = [
 			'# @return [Product]',

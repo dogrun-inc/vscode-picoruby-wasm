@@ -511,6 +511,19 @@ function isBlockBrace(tokens: Token[], index: number, lineStart: number): boolea
 	return previous.kind === 'identifier' || previous.value === ')' || previous.value === ']' || previous.value === '}';
 }
 
+/** Returns whether the token at `index` opens a block parameter list. */
+function isBlockParameterPipe(tokens: Token[], index: number, frames: ScopeFrame[]): boolean {
+	const token = tokens[index];
+	const previous = tokens[index - 1];
+	const frame = frames[frames.length - 1];
+
+	return token.value === '|' &&
+		previous?.line === token.line &&
+		(previous.value === 'do' || previous.value === '{') &&
+		frame?.createsScope === true &&
+		frame.scope.type === 'block';
+}
+
 /**
  * Performs a tolerant, dependency-free scan of Ruby source and builds its symbol
  * and lexical-scope tables.
@@ -746,7 +759,7 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 			continue;
 		}
 
-		if (token.value === '|' && tokens[index - 1]?.line === token.line && frames[frames.length - 1]?.scope.type === 'block') {
+		if (isBlockParameterPipe(tokens, index, frames)) {
 			let end = index + 1;
 			while (end < tokens.length && tokens[end].value !== '|' && !isNewline(tokens[end])) {
 				const candidate = tokens[end++];

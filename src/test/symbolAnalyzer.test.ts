@@ -292,6 +292,37 @@ testSuite('Symbol analyzer', () => {
 		assert.strictEqual(method.symbols.find(symbol => symbol.name === 'still_quoted'), undefined);
 	});
 
+	test('recognizes regular expressions after conditional keywords', () => {
+		const source = [
+			'def match(text, status)',
+			'  if /end/ =~ text',
+			'    from_if = true',
+			'  end',
+			'  unless /def/.match(text)',
+			'    from_unless = true',
+			'  end',
+			'  case status',
+			'  when /end|def/',
+			'    from_when = true',
+			'  end',
+			'  after = true',
+			'end'
+		].join('\n');
+		const table = analyzeRubySource('conditional-regexp.rb', source);
+		const method = child(table.rootScope, 'method', 'match');
+
+		assert.deepStrictEqual(method.symbols.map(symbol => symbol.name), [
+			'text',
+			'status',
+			'from_if',
+			'from_unless',
+			'from_when',
+			'after'
+		]);
+		assert.strictEqual(method.endLine, 13);
+		assert.deepStrictEqual(table.rootScope.symbols.map(symbol => symbol.name), ['match']);
+	});
+
 	test('handles control structures without creating local scopes', () => {
 		const source = [
 			'def process(values)',

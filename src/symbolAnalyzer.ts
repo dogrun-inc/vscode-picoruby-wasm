@@ -74,6 +74,8 @@ interface ScopeFrame {
 
 /** Ruby control structures that consume `end` without creating a local scope. */
 const CONTROL_KEYWORDS = new Set(['if', 'unless', 'while', 'until', 'for', 'begin', 'case']);
+/** Keywords whose following token starts an expression that may be a regexp. */
+const REGEXP_EXPRESSION_KEYWORDS = new Set(['if', 'unless', 'when', 'while', 'until', 'case']);
 /** Extracts the first documented YARD return type from a comment block. */
 const METHOD_RETURNS = /(?:^|\n)\s*@return\s+\[([^\]]+)\]/;
 
@@ -97,7 +99,8 @@ function regexCanStart(previous: Token | undefined): boolean {
 	if (!previous || previous.kind === 'newline' || previous.kind === 'operator' && ![')', ']', '}'].includes(previous.value)) {
 		return true;
 	}
-	return previous.kind === 'identifier' && ['return', 'break', 'next', 'raise'].includes(previous.value);
+	return previous.kind === 'identifier' &&
+		(REGEXP_EXPRESSION_KEYWORDS.has(previous.value) || ['return', 'break', 'next', 'raise'].includes(previous.value));
 }
 
 /**

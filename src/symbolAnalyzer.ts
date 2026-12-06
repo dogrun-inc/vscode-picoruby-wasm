@@ -775,7 +775,7 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 		}
 
 		const kind = assignmentTarget(token);
-		if (kind && tokens[index + 1]?.value === '=') {
+		if (kind && tokens[index + 1]?.value === '=' && tokens[index - 1]?.value !== '.') {
 			const scope = activeScope();
 			let end = index + 2;
 			let bracketDepth = 0;

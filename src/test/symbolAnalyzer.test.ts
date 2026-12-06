@@ -442,6 +442,28 @@ testSuite('Symbol analyzer', () => {
 		assert.strictEqual(findSymbol(table.rootScope, 'unknown')?.inferredType, undefined);
 	});
 
+	test('does not register receiver-qualified setter calls as assignments', () => {
+		const source = [
+			'local_name = "local"',
+			'@instance_name = "instance"',
+			'@@class_name = "class"',
+			'CONSTANT_NAME = "constant"',
+			'record.name = "setter"',
+			'self.name = "self setter"',
+			'record&.name = "safe setter"',
+			'def name',
+			'end'
+		].join('\n');
+		const table = analyzeRubySource('setters.rb', source);
+
+		assert.strictEqual(table.rootScope.symbols.find(symbol => symbol.name === 'local_name')?.kind, 'lvar');
+		assert.strictEqual(table.rootScope.symbols.find(symbol => symbol.name === '@instance_name')?.kind, 'ivar');
+		assert.strictEqual(table.rootScope.symbols.find(symbol => symbol.name === '@@class_name')?.kind, 'cvar');
+		assert.strictEqual(table.rootScope.symbols.find(symbol => symbol.name === 'CONSTANT_NAME')?.kind, 'constant');
+		assert.strictEqual(table.rootScope.symbols.filter(symbol => symbol.name === 'name').length, 1);
+		assert.strictEqual(table.rootScope.symbols.find(symbol => symbol.name === 'name')?.kind, 'method');
+	});
+
 	test('resolves documented returns within their owning scope', () => {
 		const source = [
 			'class A',

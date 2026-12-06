@@ -264,6 +264,31 @@ testSuite('Symbol analyzer', () => {
 		assert.strictEqual(method.children.length, 0);
 	});
 
+	test('keeps interpolation expressions inside strings opaque', () => {
+		const source = [
+			'def render(value)',
+			'  simple = "#{value}"',
+			'  nested = "#{format("end")}"',
+			'  deeper = "#{wrap(format(\'def\', "#{value}"))}"',
+			'  escaped = "\\#{not_interpolated}"',
+			'  after = 1',
+			'end'
+		].join('\n');
+		const table = analyzeRubySource('interpolation.rb', source);
+		const method = child(table.rootScope, 'method', 'render');
+
+		assert.deepStrictEqual(method.symbols.map(symbol => symbol.name), [
+			'value',
+			'simple',
+			'nested',
+			'deeper',
+			'escaped',
+			'after'
+		]);
+		assert.strictEqual(method.endLine, 7);
+		assert.deepStrictEqual(table.rootScope.symbols.map(symbol => symbol.name), ['render']);
+	});
+
 	test('keeps multiline regular expressions opaque through LF, CRLF, and escaped newlines', () => {
 		const source = [
 			'def match',

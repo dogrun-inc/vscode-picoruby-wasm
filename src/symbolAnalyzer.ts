@@ -104,6 +104,139 @@ function regexCanStart(previous: Token | undefined): boolean {
 }
 
 /**
+ * Mutable cursor shared by the string-scanning helpers.
+ *
+ * The cursor is updated in place so each helper can advance the same source
+ * offset while preserving one-based line and zero-based column tracking.
+ */
+interface LexPosition {
+	/** Next source character offset to inspect. */
+	index: number;
+	/** One-based line containing `index`. */
+	line: number;
+	/** Zero-based column of `index`. */
+	column: number;
+}
+
+/**
+ * Advances the cursor over one LF or CRLF sequence.
+ *
+ * @param source Source whose newline sequence is being consumed.
+ * @param position Mutated to the first character, line, and column after the newline.
+ */
+function advanceLine(source: string, position: LexPosition): void {
+	position.index += source[position.index] === '\r' && source[position.index + 1] === '\n' ? 2 : 1;
+	position.line++;
+	position.column = 0;
+}
+
+/**
+ * Advances the cursor over a backslash and the character it escapes.
+ *
+ * If the escaped character is an LF or CRLF newline, `line` is incremented and
+ * `column` is reset. Otherwise, `index` and `column` advance by two characters.
+ *
+ * @param source Source containing the escape.
+ * @param position Mutated to the character after the escape, or EOF if incomplete.
+ */
+function advanceEscape(source: string, position: LexPosition): void {
+	position.index++;
+	position.column++;
+	if (position.index >= source.length) {
+		return;
+	}
+	if (source[position.index] === '\r' || source[position.index] === '\n') {
+		advanceLine(source, position);
+	} else {
+		position.index++;
+		position.column++;
+	}
+}
+
+/**
+ * Consumes one Ruby interpolation expression after its opening `#{`.
+ *
+ * The function mutates `position` through the balanced closing brace or EOF.
+ * Quoted literals inside the expression are consumed recursively, while their
+ * braces and quotes remain opaque to the interpolation-depth counter.
+ *
+ * @param source Source containing the interpolation.
+ * @param position Mutated from the first expression character to the closing
+ * brace's successor, or EOF when the interpolation is incomplete.
+ */
+function scanInterpolation(source: string, position: LexPosition): void {
+	let depth = 1;
+	while (position.index < source.length && depth > 0) {
+		const character = source[position.index];
+		if (character === '\r' || character === '\n') {
+			advanceLine(source, position);
+		} else if (character === '\\') {
+			advanceEscape(source, position);
+		} else if (character === '\'' || character === '"') {
+			const quote = character;
+			position.index++;
+			position.column++;
+			scanQuotedString(source, position, quote);
+		} else if (character === '#') {
+			const lineComment = source[position.index - 1] === '\n' || source[position.index - 1] === '\r';
+			if (lineComment) {
+				while (position.index < source.length && source[position.index] !== '\r' && source[position.index] !== '\n') {
+					position.index++;
+					position.column++;
+				}
+			} else {
+				position.index++;
+				position.column++;
+			}
+		} else if (character === '{') {
+			depth++;
+			position.index++;
+			position.column++;
+		} else if (character === '}') {
+			depth--;
+			position.index++;
+			position.column++;
+		} else {
+			position.index++;
+			position.column++;
+		}
+	}
+}
+
+/**
+ * Consumes a quoted string after its opening delimiter.
+ *
+ * The function mutates `position` through the matching unescaped quote or EOF.
+ * Double-quoted strings also consume nested `#{...}` interpolation expressions;
+ * single-quoted strings treat interpolation syntax as ordinary text.
+ *
+ * @param source Source containing the quoted body.
+ * @param position Mutated from the character after the opening quote to the
+ * character after the closing quote, or EOF when the string is incomplete.
+ * @param quote Opening delimiter, either `'` or `"`.
+ */
+function scanQuotedString(source: string, position: LexPosition, quote: string): void {
+	while (position.index < source.length) {
+		const character = source[position.index];
+		if (character === '\\') {
+			advanceEscape(source, position);
+		} else if (character === '\r' || character === '\n') {
+			advanceLine(source, position);
+		} else if (quote === '"' && character === '#' && source[position.index + 1] === '{') {
+			position.index += 2;
+			position.column += 2;
+			scanInterpolation(source, position);
+		} else {
+			position.index++;
+			position.column++;
+			if (character === quote) {
+				return;
+			}
+		}
+	}
+}
+
+/**
  * Tokenizes the source while preserving 1-based lines and 0-based columns.
  *
  * String contents, regular-expression bodies, and comments are emitted as
@@ -165,36 +298,11 @@ function tokenize(source: string, lineOffset: number): Token[] {
 			const quote = character;
 			index++;
 			column++;
-			while (index < source.length) {
-				const current = source[index];
-				if (current === '\\') {
-					index++;
-					column++;
-					if (index >= source.length) {
-						continue;
-					}
-					if (source[index] === '\r' || source[index] === '\n') {
-						index += source[index] === '\r' && source[index + 1] === '\n' ? 2 : 1;
-						line++;
-						column = 0;
-					} else {
-						index++;
-						column++;
-					}
-					continue;
-				}
-				if (current === '\r' || current === '\n') {
-					index += current === '\r' && source[index + 1] === '\n' ? 2 : 1;
-					line++;
-					column = 0;
-					continue;
-				}
-				index++;
-				column++;
-				if (current === quote) {
-					break;
-				}
-			}
+			const position: LexPosition = { index, line, column };
+			scanQuotedString(source, position, quote);
+			index = position.index;
+			line = position.line;
+			column = position.column;
 			add('string', quote, tokenLine, tokenColumn);
 			continue;
 		}

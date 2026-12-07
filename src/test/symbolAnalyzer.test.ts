@@ -289,6 +289,46 @@ testSuite('Symbol analyzer', () => {
 		assert.deepStrictEqual(table.rootScope.symbols.map(symbol => symbol.name), ['render']);
 	});
 
+	test('keeps heredoc bodies opaque through matching terminators', () => {
+		const source = [
+			'def render',
+			'  plain = <<PLAIN',
+			'class Fake',
+			'  def hidden',
+			'    end',
+			'  end',
+			'end',
+			'PLAIN',
+			'  squiggly = <<~"END-MARKER"',
+			'    module Hidden',
+			'    END-MARKER',
+			'  dash = <<-\'FINISH\'',
+			'  if false',
+			'    hidden = 1',
+			'  FINISH',
+			'  values = call(<<A, <<~B)',
+			'end',
+			'A',
+			'  def hidden_again',
+			'B',
+			'  after = 1',
+			'end'
+		].join('\n');
+		const table = analyzeRubySource('heredocs.rb', source);
+		const method = child(table.rootScope, 'method', 'render');
+
+		assert.deepStrictEqual(method.symbols.map(symbol => symbol.name), [
+			'plain',
+			'squiggly',
+			'dash',
+			'values',
+			'after'
+		]);
+		assert.deepStrictEqual(method.children, []);
+		assert.strictEqual(method.endLine, 22);
+		assert.deepStrictEqual(table.rootScope.symbols.map(symbol => symbol.name), ['render']);
+	});
+
 	test('keeps multiline regular expressions opaque through LF, CRLF, and escaped newlines', () => {
 		const source = [
 			'def match',

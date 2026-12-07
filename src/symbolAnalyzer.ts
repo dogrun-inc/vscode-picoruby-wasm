@@ -119,6 +119,23 @@ interface LexPosition {
 }
 
 /**
+ * Parsed metadata for one heredoc opener on a Ruby source line.
+ *
+ * One opener is queued per terminator and consumed in source order after the
+ * opening line's newline has been processed.
+ */
+interface HeredocOpener {
+	/** Terminator text without optional opening and closing quote characters. */
+	terminator: string;
+	/** Whether leading spaces and tabs are permitted before the terminator. */
+	allowIndent: boolean;
+	/** Next source offset after the complete opener expression. */
+	end: number;
+	/** Zero-based source column immediately after the opener expression. */
+	endColumn: number;
+}
+
+/**
  * Advances the cursor over one LF or CRLF sequence.
  *
  * @param source Source whose newline sequence is being consumed.
@@ -237,6 +254,101 @@ function scanQuotedString(source: string, position: LexPosition, quote: string):
 }
 
 /**
+ * Reads a heredoc opener at `index` without mutating lexer state.
+ *
+ * This helper is side-effect free: it accepts explicit source coordinates and
+ * only returns offsets for the caller to apply. A return value of `undefined`
+ * means `<<` is not recognized as a supported heredoc opener and should be
+ * handled by the ordinary operator path.
+ *
+ * For quoted terminators, the surrounding quote is not included in
+ * `terminator`. This keeps the value directly comparable with the closing
+ * line. For `<<-LABEL` and `<<~LABEL`, `allowIndent` is true; bare `<<LABEL`
+ * requires the terminator to begin in column zero.
+ *
+ * @param source Complete Ruby source text.
+ * @param index Offset of the first `<` in `<<`.
+ * @param column Zero-based column of that first `<`.
+ * @returns Opener metadata, or `undefined` when no supported opener starts here.
+ */
+function readHeredocOpener(source: string, index: number, column: number): HeredocOpener | undefined {
+	if (source[index] !== '<' || source[index + 1] !== '<') {
+		return undefined;
+	}
+	let cursor = index + 2;
+	let endColumn = column + 2;
+	let allowIndent = false;
+	if (source[cursor] === '-' || source[cursor] === '~') {
+		allowIndent = true;
+		cursor++;
+		endColumn++;
+	}
+	const quote = source[cursor];
+	if (quote === '\'' || quote === '"' || quote === '`') {
+		const terminatorStart = ++cursor;
+		endColumn++;
+		while (cursor < source.length && source[cursor] !== '\r' && source[cursor] !== '\n') {
+			if (source[cursor] === quote) {
+				const terminator = source.slice(terminatorStart, cursor);
+				return terminator
+					? { terminator, allowIndent, end: cursor + 1, endColumn: endColumn + 1 }
+					: undefined;
+			}
+			cursor++;
+			endColumn++;
+		}
+		return undefined;
+	}
+	const terminatorStart = cursor;
+	while (/[A-Za-z0-9_]/.test(source[cursor] ?? '')) {
+		cursor++;
+		endColumn++;
+	}
+	const terminator = source.slice(terminatorStart, cursor);
+	return terminator ? { terminator, allowIndent, end: cursor, endColumn } : undefined;
+}
+
+/**
+ * Consumes one heredoc body through its terminator or EOF.
+ *
+ * This helper is deliberately stateful: it mutates `position.index`,
+ * `position.line`, and `position.column` across every body line, including the
+ * terminator line and its newline. The caller must discard an opening line's
+ * queued opener before invoking it and continue tokenization from the updated
+ * cursor.
+ *
+ * No Ruby tokens are emitted for the body. Braces, quotes, comments, and all
+ * Ruby keywords inside the heredoc therefore cannot affect symbol or scope
+ * state. For indented forms, only leading spaces and tabs are removed before
+ * comparing a complete closing line with the terminator.
+ *
+ * @param source Complete Ruby source text.
+ * @param position Mutable cursor initially positioned at the first body-line
+ * character; advanced to the first character after the terminator line, or EOF.
+ * @param opener Opener metadata defining the terminator and indentation rule.
+ */
+function scanHeredocBody(source: string, position: LexPosition, opener: HeredocOpener): void {
+	while (position.index < source.length) {
+		let lineEnd = position.index;
+		while (source[lineEnd] !== '\r' && source[lineEnd] !== '\n' && lineEnd < source.length) {
+			lineEnd++;
+		}
+		const line = source.slice(position.index, lineEnd);
+		const candidate = opener.allowIndent ? line.replace(/^[ \t]*/, '') : line;
+		const terminated = candidate === opener.terminator || candidate === opener.terminator + '\t' ||
+			/^[ \t]*$/.test(candidate.slice(opener.terminator.length)) && candidate.startsWith(opener.terminator);
+		position.index = lineEnd;
+		position.column += lineEnd - (position.index - line.length);
+		if (position.index < source.length) {
+			advanceLine(source, position);
+		}
+		if (terminated) {
+			return;
+		}
+	}
+}
+
+/**
  * Tokenizes the source while preserving 1-based lines and 0-based columns.
  *
  * String contents, regular-expression bodies, and comments are emitted as
@@ -252,6 +364,7 @@ function tokenize(source: string, lineOffset: number): Token[] {
 	let line = 1;
 	let column = 0;
 	let previous: Token | undefined;
+	const pendingHeredocs: HeredocOpener[] = [];
 
 	/** Appends one token and updates the state used to recognize regex literals. */
 	const add = (kind: TokenKind, value: string, tokenLine = line, tokenColumn = column): Token => {
@@ -277,6 +390,13 @@ function tokenize(source: string, lineOffset: number): Token[] {
 			}
 			line++;
 			column = 0;
+			const position: LexPosition = { index, line, column };
+			while (pendingHeredocs.length > 0) {
+				scanHeredocBody(source, position, pendingHeredocs.shift()!);
+			}
+			index = position.index;
+			line = position.line;
+			column = position.column;
 			continue;
 		}
 		if (character === ' ' || character === '\t' || character === '\f' || character === '\v') {
@@ -292,6 +412,14 @@ function tokenize(source: string, lineOffset: number): Token[] {
 			}
 			const comment = source.slice(start, index);
 			add('comment', comment.startsWith(' ') ? comment.slice(1) : comment, tokenLine, tokenColumn);
+			continue;
+		}
+		const heredoc = readHeredocOpener(source, index, column);
+		if (heredoc) {
+			pendingHeredocs.push(heredoc);
+			add('string', heredoc.terminator, tokenLine, tokenColumn);
+			index = heredoc.end;
+			column = heredoc.endColumn;
 			continue;
 		}
 		if (character === '\'' || character === '"') {

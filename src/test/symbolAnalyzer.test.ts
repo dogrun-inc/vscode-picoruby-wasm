@@ -214,6 +214,37 @@ testSuite('Symbol analyzer', () => {
 		assert.strictEqual(service.symbols.find(symbol => symbol.name === 'service.charge?')?.column, 14);
 	});
 
+	test('tracks singleton class scopes without closing their enclosing class early', () => {
+		const source = [
+			'class Example',
+			'  class << self',
+			'    def helper',
+			'    end',
+			'  end',
+			'  def instance_method',
+			'  end',
+			'  class << Config::Target',
+			'    def configured?',
+			'    end',
+			'  end',
+			'end',
+			'def outside',
+			'end'
+		].join('\n');
+		const table = analyzeRubySource('singleton-class.rb', source);
+		const example = child(table.rootScope, 'class', 'Example');
+		const selfClass = child(example, 'class', '<< self');
+		const targetClass = child(example, 'class', '<< Config::Target');
+
+		assert.strictEqual(example.endLine, 12);
+		assert.deepStrictEqual(example.symbols.map(symbol => symbol.name), ['instance_method']);
+		assert.strictEqual(selfClass.endLine, 5);
+		assert.strictEqual(targetClass.endLine, 11);
+		assert.strictEqual(child(selfClass, 'method', 'helper').endLine, 4);
+		assert.strictEqual(child(targetClass, 'method', 'configured?').endLine, 10);
+		assert.strictEqual(child(table.rootScope, 'method', 'outside').endLine, 14);
+	});
+
 	test('only treats a method-name-adjacent parenthesis as the parameter opener', () => {
 		const source = [
 			'def configure value = build(1)',

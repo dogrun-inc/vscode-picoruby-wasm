@@ -875,6 +875,27 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 
 		if (token.kind === 'identifier' && (value === 'class' || value === 'module' || value === 'def')) {
 			const qualifiedIndex = index + 1;
+			if (value === 'class' && tokens[qualifiedIndex]?.value === '<<') {
+				const receiver = readQualifiedName(tokens, qualifiedIndex + 1);
+				if (!isNameToken(tokens[qualifiedIndex + 1]) || !receiver.name) {
+					pendingComments.length = 0;
+					continue;
+				}
+				const scope = activeScope();
+				const child: ScopeNode = {
+					type: 'class',
+					name: `<< ${receiver.name}`,
+					startLine: token.line,
+					endLine: finalLine,
+					symbols: [],
+					children: []
+				};
+				scope.children.push(child);
+				scopeParents.set(child, scope);
+				frames.push({ scope: child, closer: 'end', createsScope: true, openedOnLine: token.line });
+				pendingComments.length = 0;
+				continue;
+			}
 			let definition = readQualifiedName(tokens, qualifiedIndex);
 			let definitionToken = tokens[qualifiedIndex];
 			let params: string[] = [];

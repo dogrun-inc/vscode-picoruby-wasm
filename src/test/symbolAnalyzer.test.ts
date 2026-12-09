@@ -428,6 +428,30 @@ testSuite('Symbol analyzer', () => {
 		);
 	});
 
+	test('does not treat receiver-qualified end methods as scope terminators', () => {
+		const source = [
+			'def run(range, object)',
+			'  dotted = range.end',
+			'  safe = range&.end',
+			'  namespaced = object::end',
+			'  after = true',
+			'end'
+		].join('\n');
+		const table = analyzeRubySource('qualified-end.rb', source);
+		const method = child(table.rootScope, 'method', 'run');
+
+		assert.deepStrictEqual(method.symbols.map(symbol => symbol.name), [
+			'range',
+			'object',
+			'dotted',
+			'safe',
+			'namespaced',
+			'after'
+		]);
+		assert.strictEqual(method.endLine, 6);
+		assert.deepStrictEqual(table.rootScope.symbols.map(symbol => symbol.name), ['run']);
+	});
+
 	test('distinguishes brace blocks from hash and array delimiters', () => {
 		const source = [
 			'def transform(items)',

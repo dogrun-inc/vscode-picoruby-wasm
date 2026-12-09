@@ -846,7 +846,7 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 		}
 		lineHasCode = true;
 
-		if (value === 'end') {
+		if (value === 'end' && !['.', '::'].includes(tokens[index - 1]?.value ?? '')) {
 			pendingComments.length = 0;
 			for (let frameIndex = frames.length - 1; frameIndex > 0; frameIndex--) {
 				if (frames[frameIndex].closer === 'end') {

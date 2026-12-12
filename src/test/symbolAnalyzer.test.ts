@@ -459,6 +459,39 @@ testSuite('Symbol analyzer', () => {
 		);
 	});
 
+	test('tracks parenthesized conditional expressions as scoped control structures', () => {
+		const source = [
+			'def choose(ready, fallback)',
+			'  value = (if ready',
+			'    from_if = 1',
+			'  else',
+			'    from_else = 2',
+			'  end)',
+			'  alternate = (unless fallback',
+			'    from_unless = 3',
+			'  end)',
+			'  postfix = 4 if ready',
+			'  after = 5',
+			'end'
+		].join('\n');
+		const table = analyzeRubySource('parenthesized-conditions.rb', source);
+		const method = child(table.rootScope, 'method', 'choose');
+
+		assert.deepStrictEqual(method.symbols.map(symbol => symbol.name), [
+			'ready',
+			'fallback',
+			'value',
+			'from_if',
+			'from_else',
+			'alternate',
+			'from_unless',
+			'postfix',
+			'after'
+		]);
+		assert.strictEqual(method.endLine, 12);
+		assert.deepStrictEqual(table.rootScope.symbols.map(symbol => symbol.name), ['choose']);
+	});
+
 	test('does not treat receiver-qualified end methods as scope terminators', () => {
 		const source = [
 			'def run(range, object)',

@@ -143,4 +143,42 @@ suite('Workspace symbol index', () => {
 			rmSync(file, { force: true });
 		}
 	});
+
+	test('uses only local declarations visible at the requested line', async () => {
+		const file = path.join(
+			vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? path.resolve(__dirname, '..', '..'),
+			`workspace-index-visibility-${process.pid}.rb`
+		);
+		const source = [
+			'value = 1',
+			'current = value',
+			'value = "text"',
+			'later = value',
+			'future_method',
+			'FutureConstant',
+			'def future_method',
+			'end',
+			'class FutureConstant',
+			'end'
+		].join('\n');
+		writeFileSync(file, source);
+		const index = new WorkspaceIndex();
+
+		try {
+			await index.initialize();
+			const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+			const edit = new vscode.WorkspaceEdit();
+			edit.insert(document.uri, document.positionAt(document.getText().length), '\n');
+			assert.ok(await vscode.workspace.applyEdit(edit));
+			await new Promise(resolve => setTimeout(resolve, 350));
+
+			assert.strictEqual(index.findSymbol(file, 2, 'value')?.inferredType, 'Integer');
+			assert.strictEqual(index.findSymbol(file, 4, 'value')?.inferredType, 'String');
+			assert.strictEqual(index.findSymbol(file, 5, 'future_method')?.kind, 'method');
+			assert.strictEqual(index.findSymbol(file, 6, 'FutureConstant')?.kind, 'class');
+		} finally {
+			index.dispose();
+			rmSync(file, { force: true });
+		}
+	});
 });

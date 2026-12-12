@@ -138,7 +138,9 @@ export class WorkspaceIndex implements vscode.Disposable {
 			if (!localsVisible) {
 				kinds = kinds.filter(kind => kind !== 'lvar' && kind !== 'param');
 			}
-			const symbol = this.findByKind(scope.symbols, name, kinds);
+			const visibleSymbols = scope.symbols.filter(candidate =>
+				(candidate.kind !== 'lvar' && candidate.kind !== 'param') || candidate.line <= line);
+			const symbol = this.findByKind(visibleSymbols, name, kinds);
 			if (symbol) {
 				return symbol;
 			}

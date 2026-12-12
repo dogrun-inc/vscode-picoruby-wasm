@@ -972,7 +972,7 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 			const hasPreviousCode = tokens.slice(lineStart, index).some(candidate =>
 				candidate.kind !== 'comment' && candidate.kind !== 'newline');
 			const previous = tokens[index - 1];
-			const postfix = hasPreviousCode && previous?.value !== '=';
+			const postfix = hasPreviousCode && !['=', '('].includes(previous?.value ?? '');
 			if (!postfix) {
 				frames.push({ scope: activeScope(), closer: 'end', createsScope: false, openedOnLine: token.line });
 			}

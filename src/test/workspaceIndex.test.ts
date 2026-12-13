@@ -181,4 +181,58 @@ suite('Workspace symbol index', () => {
 			rmSync(file, { force: true });
 		}
 	});
+
+	test('keeps instance and class variables within their owning class or module', async () => {
+		const file = path.join(
+			vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? path.resolve(__dirname, '..', '..'),
+			`workspace-index-owner-${process.pid}.rb`
+		);
+		const source = [
+			'@global_value = "global"',
+			'class A',
+			'  def initialize',
+			'    @value = 1',
+			'    @@shared = "A"',
+			'  end',
+			'  def read',
+			'    @value',
+			'    @@shared',
+			'  end',
+			'  class Nested',
+			'    @nested = :nested',
+			'  end',
+			'  def nested_reader',
+			'    @nested',
+			'  end',
+			'end',
+			'class B',
+			'  def read',
+			'    @value',
+			'    @@shared',
+			'    @global_value',
+			'  end',
+			'end'
+		].join('\n');
+		writeFileSync(file, source);
+		const index = new WorkspaceIndex();
+
+		try {
+			await index.initialize();
+			const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+			const edit = new vscode.WorkspaceEdit();
+			edit.insert(document.uri, document.positionAt(document.getText().length), '\n');
+			assert.ok(await vscode.workspace.applyEdit(edit));
+			await new Promise(resolve => setTimeout(resolve, 350));
+
+			assert.strictEqual(index.findSymbol(file, 8, '@value')?.inferredType, 'Integer');
+			assert.strictEqual(index.findSymbol(file, 9, '@@shared')?.inferredType, 'String');
+			assert.strictEqual(index.findSymbol(file, 15, '@nested'), undefined);
+			assert.strictEqual(index.findSymbol(file, 20, '@value'), undefined);
+			assert.strictEqual(index.findSymbol(file, 21, '@@shared'), undefined);
+			assert.strictEqual(index.findSymbol(file, 22, '@global_value'), undefined);
+		} finally {
+			index.dispose();
+			rmSync(file, { force: true });
+		}
+	});
 });

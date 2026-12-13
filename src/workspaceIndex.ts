@@ -133,10 +133,14 @@ export class WorkspaceIndex implements vscode.Disposable {
 		const symbolKinds = this.getSymbolKinds(name);
 
 		let localsVisible = true;
+		let variablesVisible = true;
 		for (const scope of [...scopes].reverse()) {
 			let kinds = symbolKinds;
 			if (!localsVisible) {
 				kinds = kinds.filter(kind => kind !== 'lvar' && kind !== 'param');
+			}
+			if (!variablesVisible) {
+				kinds = kinds.filter(kind => kind !== 'ivar' && kind !== 'cvar');
 			}
 			const visibleSymbols = scope.symbols.filter(candidate =>
 				(candidate.kind !== 'lvar' && candidate.kind !== 'param') || candidate.line <= line);
@@ -147,10 +151,22 @@ export class WorkspaceIndex implements vscode.Disposable {
 			if (scope.type === 'method' || scope.type === 'class' || scope.type === 'module') {
 				localsVisible = false;
 			}
+			if (scope.type === 'class' || scope.type === 'module') {
+				variablesVisible = false;
+			}
 		}
 
 		const sharedKinds = this.getSymbolKinds(name, true);
-		const currentFileSymbol = this.findInTree(table.rootScope, name, [...sharedKinds]);
+		const variableKinds = sharedKinds.filter(kind => kind === 'ivar' || kind === 'cvar');
+		const ownerKinds = sharedKinds.filter(kind => kind !== 'ivar' && kind !== 'cvar');
+		const owner = this.findVariableOwner(scopes);
+		const ownerVariable = variableKinds.length > 0
+			? this.findInOwnerScope(owner, name, variableKinds)
+			: undefined;
+		if (ownerVariable) {
+			return ownerVariable;
+		}
+		const currentFileSymbol = this.findInTree(table.rootScope, name, ownerKinds);
 		if (currentFileSymbol) {
 			return currentFileSymbol;
 		}
@@ -158,8 +174,7 @@ export class WorkspaceIndex implements vscode.Disposable {
 			if (otherKey === key) {
 				continue;
 			}
-			const publicKinds = sharedKinds.filter(kind => !['ivar', 'cvar'].includes(kind));
-			const symbol = this.findInTree(otherTable.rootScope, name, publicKinds);
+			const symbol = this.findInTree(otherTable.rootScope, name, ownerKinds);
 			if (symbol) {
 				return symbol;
 			}
@@ -176,6 +191,32 @@ export class WorkspaceIndex implements vscode.Disposable {
 			return ['constant', 'class', 'module'];
 		}
 		return isSharedKind ? ['method'] : ['param', 'lvar', 'method'];
+	}
+
+	/** Returns the innermost class, module, or global scope owning member variables. */
+	private findVariableOwner(scopes: ScopeNode[]): ScopeNode {
+		return [...scopes].reverse().find(scope => scope.type === 'class' || scope.type === 'module') ?? scopes[0];
+	}
+
+	/**
+	 * Searches member variables within one owner without crossing another class
+	 * or module boundary. Methods and blocks remain part of the owner's context.
+	 */
+	private findInOwnerScope(scope: ScopeNode, name: string, kinds: SymbolInfo['kind'][]): SymbolInfo | undefined {
+		const direct = this.findByKind(scope.symbols, name, kinds);
+		if (direct) {
+			return direct;
+		}
+		for (const child of scope.children) {
+			if (child.type === 'class' || child.type === 'module') {
+				continue;
+			}
+			const nested = this.findInOwnerScope(child, name, kinds);
+			if (nested) {
+				return nested;
+			}
+		}
+		return undefined;
 	}
 
 	private findByKind(symbols: SymbolInfo[], name: string, kinds: SymbolInfo['kind'][]): SymbolInfo | undefined {

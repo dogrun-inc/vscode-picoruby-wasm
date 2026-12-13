@@ -686,6 +686,9 @@ function inferFromTokens(
 		return 'Symbol';
 	}
 	if (first.kind === 'number') {
+		if (/^0[xXbBoO]/.test(first.value)) {
+			return 'Integer';
+		}
 		return first.value.includes('.') || /[eE]/.test(first.value) ? 'Float' : 'Integer';
 	}
 	if (first.value === '[') {

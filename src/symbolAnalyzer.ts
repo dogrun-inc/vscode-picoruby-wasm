@@ -581,6 +581,24 @@ function isNameToken(token: Token | undefined): boolean {
 	return token?.kind === 'identifier' || token?.kind === 'constant' || token?.kind === 'variable';
 }
 
+/** Returns whether a token is a Ruby predicate or bang method suffix. */
+function isMethodSuffix(token: Token | undefined): boolean {
+	return token?.value === '?' || token?.value === '!';
+}
+
+/**
+ * Returns whether the token at `index` is a method suffix attached to the
+ * immediately preceding identifier without intervening source text.
+ */
+function isAttachedMethodSuffix(tokens: Token[], index: number): boolean {
+	const suffix = tokens[index];
+	const method = tokens[index - 1];
+	return isMethodSuffix(suffix) &&
+		method?.kind === 'identifier' &&
+		method.line === suffix.line &&
+		method.column + method.value.length === suffix.column;
+}
+
 /**
  * Reads a possibly namespaced constant or variable name.
  *
@@ -712,9 +730,9 @@ function inferFromTokens(
 	const callStart = useful[0]?.value === 'self' && useful[1]?.value === '.' ? 2 : 0;
 	if (useful[callStart]?.kind === 'identifier') {
 		let callName = useful[callStart].value;
-		const suffix = useful[callStart + 1]?.value;
-		if (suffix === '?' || suffix === '!') {
-			callName += suffix;
+		const suffix = useful[callStart + 1];
+		if (isMethodSuffix(suffix)) {
+			callName += suffix.value;
 		}
 		return methodReturns.get(scope)?.get(callName);
 	}
@@ -751,7 +769,11 @@ function isBlockBrace(tokens: Token[], index: number, lineStart: number): boolea
 	if (significant.some(token => token.value === '=>') || ['=', '(', '[', ',', ':', 'return'].includes(previous.value)) {
 		return false;
 	}
-	return previous.kind === 'identifier' || previous.value === ')' || previous.value === ']' || previous.value === '}';
+	return previous.kind === 'identifier' ||
+		isAttachedMethodSuffix(tokens, index - 1) ||
+		previous.value === ')' ||
+		previous.value === ']' ||
+		previous.value === '}';
 }
 
 /** Returns whether the token at `index` opens a block parameter list. */
@@ -915,7 +937,7 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 			const scope = activeScope();
 			const rawComment = consumeComment(token.line);
 			let definitionName = definition.name;
-			if (value === 'def' && ['?', '!'].includes(tokens[definition.next]?.value)) {
+			if (value === 'def' && isMethodSuffix(tokens[definition.next])) {
 				definitionName += tokens[definition.next].value;
 				definition.next++;
 			}

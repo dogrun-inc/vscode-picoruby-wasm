@@ -588,6 +588,33 @@ testSuite('Symbol analyzer', () => {
 		assert.strictEqual(braceBlock.symbols.find(symbol => symbol.name === 'mask'), undefined);
 	});
 
+	test('recognizes brace blocks after predicate and bang method suffixes', () => {
+		const source = [
+			'def transform(items)',
+			'  items.select! { |item|',
+			'    selected = item',
+			'  }',
+			'  items.ready? { |item|',
+			'    checked = item',
+			'  }',
+			'  items.select ! {',
+			'    separated = true',
+			'  }',
+			'  after = true',
+			'end'
+		].join('\n');
+		const table = analyzeRubySource('suffixed-blocks.rb', source);
+		const method = child(table.rootScope, 'method', 'transform');
+		const bangBlock = method.children[0];
+		const predicateBlock = method.children[1];
+
+		assert.strictEqual(method.children.length, 2);
+		assert.deepStrictEqual(bangBlock.symbols.map(symbol => symbol.name), ['item', 'selected']);
+		assert.deepStrictEqual(predicateBlock.symbols.map(symbol => symbol.name), ['item', 'checked']);
+		assert.ok(method.symbols.some(symbol => symbol.name === 'separated'));
+		assert.ok(method.symbols.some(symbol => symbol.name === 'after'));
+	});
+
 	test('infers every supported assignment form and defers documented returns', () => {
 		const source = [
 			'# @return [Product]',

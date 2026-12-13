@@ -621,6 +621,25 @@ testSuite('Symbol analyzer', () => {
 		assert.strictEqual(findSymbol(table.rootScope, 'VALUE')?.rawComment, 'Constant documentation');
 	});
 
+	test('distinguishes base-prefixed integers from decimal exponents', () => {
+		const source = [
+			'hex_upper = 0xFE',
+			'hex_lower = 0xdead',
+			'binary = 0b1011',
+			'octal = 0o17',
+			'decimal_exponent = 1e3',
+			'decimal_float = 3.14'
+		].join('\n');
+		const table = analyzeRubySource('numbers.rb', source);
+
+		assert.strictEqual(findSymbol(table.rootScope, 'hex_upper')?.inferredType, 'Integer');
+		assert.strictEqual(findSymbol(table.rootScope, 'hex_lower')?.inferredType, 'Integer');
+		assert.strictEqual(findSymbol(table.rootScope, 'binary')?.inferredType, 'Integer');
+		assert.strictEqual(findSymbol(table.rootScope, 'octal')?.inferredType, 'Integer');
+		assert.strictEqual(findSymbol(table.rootScope, 'decimal_exponent')?.inferredType, 'Float');
+		assert.strictEqual(findSymbol(table.rootScope, 'decimal_float')?.inferredType, 'Float');
+	});
+
 	test('uses predicate and bang suffixes for documented method return inference', () => {
 		const source = [
 			'# @return [User]',

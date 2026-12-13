@@ -188,7 +188,7 @@ export class WorkspaceIndex implements vscode.Disposable {
 		} else if (name.startsWith('@')) {
 			return ['ivar'];
 		} else if (/^[A-Z]/.test(name)) {
-			return ['constant', 'class', 'module'];
+			return ['constant', 'class', 'module', 'method'];
 		}
 		return isSharedKind ? ['method'] : ['param', 'lvar', 'method'];
 	}

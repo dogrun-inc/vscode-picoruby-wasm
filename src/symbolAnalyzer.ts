@@ -497,9 +497,10 @@ function tokenize(source: string, lineOffset: number): Token[] {
 			}
 			if (end > index + 1) {
 				const value = source.slice(index, end);
-				const length = end - index;
-				index = end;
-				column += length;
+				const lines = value.replace(/\r\n?/g, '\n').split('\n');
+				index = Math.min(end, source.length);
+				line += lines.length - 1;
+				column = lines.length > 1 ? lines[lines.length - 1].length : column + value.length;
 				add('symbol', value, tokenLine, tokenColumn);
 				continue;
 			}

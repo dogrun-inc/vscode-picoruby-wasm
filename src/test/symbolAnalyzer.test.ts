@@ -145,6 +145,29 @@ testSuite('Symbol analyzer', () => {
 		assert.strictEqual(method.symbols.find(symbol => symbol.name === 'value')?.column, 4);
 	});
 
+	test('preserves positions after multiline quoted symbols', () => {
+		const source = [
+			'def render',
+			'  label = :"first',
+			'  second"',
+			'  after = 1',
+			'end',
+			'def next_method',
+			'end'
+		].join('\n');
+		const table = analyzeRubySource('quoted-symbol.rb', source);
+		const render = child(table.rootScope, 'method', 'render');
+		const nextMethod = child(table.rootScope, 'method', 'next_method');
+
+		assert.strictEqual(render.symbols.find(symbol => symbol.name === 'label')?.line, 2);
+		assert.strictEqual(render.symbols.find(symbol => symbol.name === 'label')?.inferredType, 'Symbol');
+		assert.strictEqual(render.symbols.find(symbol => symbol.name === 'after')?.line, 4);
+		assert.strictEqual(render.endLine, 5);
+		assert.strictEqual(nextMethod.startLine, 6);
+		assert.strictEqual(nextMethod.endLine, 7);
+		assert.strictEqual(nextMethod.symbols[0], undefined);
+	});
+
 	test('records definition variants, parameters, superclasses, and local variable kinds', () => {
 		const source = [
 			'class Base',

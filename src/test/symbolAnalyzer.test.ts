@@ -462,6 +462,7 @@ testSuite('Symbol analyzer', () => {
 			'  for item in values',
 			'    from_for = item',
 			'  end',
+			'  after_for = item',
 			'  begin',
 			'    from_begin = 6',
 			'  end',
@@ -478,7 +479,7 @@ testSuite('Symbol analyzer', () => {
 		assert.deepStrictEqual(method.children, []);
 		assert.deepStrictEqual(
 			method.symbols.filter(symbol => symbol.kind === 'lvar').map(symbol => symbol.name),
-			['from_if', 'from_unless', 'from_else', 'from_while', 'from_until', 'from_for', 'from_begin', 'from_case', 'postfix']
+			['from_if', 'from_unless', 'from_else', 'from_while', 'from_until', 'item', 'from_for', 'after_for', 'from_begin', 'from_case', 'postfix']
 		);
 	});
 

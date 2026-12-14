@@ -1000,7 +1000,17 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 			const previous = tokens[index - 1];
 			const postfix = hasPreviousCode && !['=', '('].includes(previous?.value ?? '');
 			if (!postfix) {
-				frames.push({ scope: activeScope(), closer: 'end', createsScope: false, openedOnLine: token.line });
+				const scope = activeScope();
+				frames.push({ scope, closer: 'end', createsScope: false, openedOnLine: token.line });
+				const iterator = tokens[index + 1];
+				if (value === 'for' && iterator?.kind === 'identifier' && tokens[index + 2]?.value === 'in') {
+					addUniqueSymbol(scope, {
+						name: iterator.value,
+						kind: 'lvar',
+						line: iterator.line,
+						column: iterator.column
+					});
+				}
 			}
 			pendingComments.length = 0;
 			continue;

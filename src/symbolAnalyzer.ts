@@ -253,6 +253,22 @@ function scanQuotedString(source: string, position: LexPosition, quote: string):
 	}
 }
 
+/** Returns whether `<<` can start a heredoc rather than a shift expression. */
+function canStartHeredoc(source: string, index: number, previous: Token | undefined): boolean {
+	const followsExpression =
+		previous?.kind === 'identifier' ||
+		previous?.kind === 'number' ||
+		previous?.kind === 'string' ||
+		previous?.kind === 'symbol' ||
+		previous?.kind === 'constant' ||
+		previous?.kind === 'variable' ||
+		[')', ']', '}'].includes(previous?.value ?? '');
+
+	return !followsExpression &&
+		(index === 0 || /\s/.test(source[index - 1] ?? '') ||
+			previous?.kind === 'operator' || previous?.kind === 'newline' || previous?.kind === 'comment');
+}
+
 /**
  * Reads a heredoc opener at `index` without mutating lexer state.
  *
@@ -300,6 +316,9 @@ function readHeredocOpener(source: string, index: number, column: number): Hered
 		return undefined;
 	}
 	const terminatorStart = cursor;
+	if (!isIdentifierStart(source[cursor])) {
+		return undefined;
+	}
 	while (/[A-Za-z0-9_]/.test(source[cursor] ?? '')) {
 		cursor++;
 		endColumn++;
@@ -414,10 +433,12 @@ function tokenize(source: string, lineOffset: number): Token[] {
 			add('comment', comment.startsWith(' ') ? comment.slice(1) : comment, tokenLine, tokenColumn);
 			continue;
 		}
-		const heredoc = readHeredocOpener(source, index, column);
+		const heredoc = canStartHeredoc(source, index, previous)
+			? readHeredocOpener(source, index, column)
+			: undefined;
 		if (heredoc) {
 			pendingHeredocs.push(heredoc);
-			add('string', heredoc.terminator, tokenLine, tokenColumn);
+			add('string', '"', tokenLine, tokenColumn);
 			index = heredoc.end;
 			column = heredoc.endColumn;
 			continue;

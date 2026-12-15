@@ -383,6 +383,38 @@ testSuite('Symbol analyzer', () => {
 		assert.deepStrictEqual(table.rootScope.symbols.map(symbol => symbol.name), ['render']);
 	});
 
+	test('distinguishes heredocs from shifts and neutralizes keyword terminators', () => {
+		const source = [
+			'def process(item, object)',
+			'  mask = 1 << 8',
+			'  shifted = object<<item',
+			'  keyword = <<\'end\'',
+			'class Hidden',
+			'end',
+			'  command = <<`do`',
+			'module Hidden',
+			'`do` not executed here',
+			'do',
+			'  after = true',
+			'end'
+		].join('\n');
+		const table = analyzeRubySource('heredoc-context.rb', source);
+		const method = child(table.rootScope, 'method', 'process');
+
+		assert.deepStrictEqual(method.symbols.map(symbol => symbol.name), [
+			'item',
+			'object',
+			'mask',
+			'shifted',
+			'keyword',
+			'command',
+			'after'
+		]);
+		assert.strictEqual(method.endLine, 12);
+		assert.deepStrictEqual(method.children, []);
+		assert.deepStrictEqual(table.rootScope.symbols.map(symbol => symbol.name), ['process']);
+	});
+
 	test('keeps multiline regular expressions opaque through LF, CRLF, and escaped newlines', () => {
 		const source = [
 			'def match',

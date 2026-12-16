@@ -595,6 +595,33 @@ testSuite('Symbol analyzer', () => {
 		assert.deepStrictEqual(table.rootScope.symbols.map(symbol => symbol.name), ['choose']);
 	});
 
+	test('tracks conditional expressions after array and comma boundaries', () => {
+		const source = [
+			'def choose(ready)',
+			'  values = [if ready',
+			'    from_array_if = 1',
+			'  end]',
+			'  pair = [0, unless ready',
+			'    from_comma_unless = 2',
+			'  end]',
+			'  after = true',
+			'end'
+		].join('\n');
+		const table = analyzeRubySource('expression-conditionals.rb', source);
+		const method = child(table.rootScope, 'method', 'choose');
+
+		assert.deepStrictEqual(method.symbols.map(symbol => symbol.name), [
+			'ready',
+			'values',
+			'from_array_if',
+			'pair',
+			'from_comma_unless',
+			'after'
+		]);
+		assert.strictEqual(method.endLine, 9);
+		assert.deepStrictEqual(table.rootScope.symbols.map(symbol => symbol.name), ['choose']);
+	});
+
 	test('does not treat receiver-qualified end methods as scope terminators', () => {
 		const source = [
 			'def run(range, object)',

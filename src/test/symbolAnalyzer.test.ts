@@ -205,6 +205,38 @@ testSuite('Symbol analyzer', () => {
 		assert.strictEqual(record.symbols.find(symbol => symbol.name === 'LIMIT')?.kind, 'constant');
 	});
 
+	test('tracks operator method definitions as method scopes', () => {
+		const source = [
+			'class Store',
+			'  def [](key)',
+			'  end',
+			'  def []=(key, value)',
+			'  end',
+			'  def +(other)',
+			'  end',
+			'  def +@',
+			'  end',
+			'  def !',
+			'  end',
+			'  def regular',
+			'  end',
+			'end',
+			'def outside',
+			'end'
+		].join('\n');
+		const table = analyzeRubySource('operators.rb', source);
+		const store = child(table.rootScope, 'class', 'Store');
+
+		assert.deepStrictEqual(store.symbols.map(symbol => symbol.name), ['[]', '[]=', '+', '+@', '!', 'regular']);
+		assert.strictEqual(store.endLine, 14);
+		assert.strictEqual(child(store, 'method', '[]').endLine, 3);
+		assert.strictEqual(child(store, 'method', '[]=').endLine, 5);
+		assert.strictEqual(child(store, 'method', '+').endLine, 7);
+		assert.strictEqual(child(store, 'method', '+@').endLine, 9);
+		assert.strictEqual(child(store, 'method', '!').endLine, 11);
+		assert.strictEqual(child(table.rootScope, 'method', 'outside').endLine, 16);
+	});
+
 	test('records singleton methods with arbitrary and namespaced receivers', () => {
 		const source = [
 			'class Service',

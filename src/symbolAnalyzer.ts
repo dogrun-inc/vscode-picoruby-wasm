@@ -647,6 +647,23 @@ function isKeywordLabel(tokens: Token[], index: number): boolean {
 	return tokens[index]?.kind === 'identifier' && tokens[index + 1]?.value === ':';
 }
 
+function readOperatorMethodName(tokens: Token[], start: number): { name: string; next: number } | undefined {
+	const token = tokens[start];
+	if (!token || token.kind === 'newline') {
+		return undefined;
+	}
+	if (token.value === '[' && tokens[start + 1]?.value === ']') {
+		const setter = tokens[start + 2]?.value === '=';
+		return { name: setter ? '[]=' : '[]', next: start + (setter ? 3 : 2) };
+	}
+	const operators = ['+', '-', '+@', '-@', '!', '*', '/', '%', '**', '&', '|', '^', '~', '<<', '>>', '==', '===', '!=', '=~', '!~', '<', '<=', '>', '>=', '<=>'];
+	const pair = [token.value, tokens[start + 1]?.value].join('');
+	if (operators.includes(pair)) {
+		return { name: pair, next: start + 2 };
+	}
+	return operators.includes(token.value) ? { name: token.value, next: start + 1 } : undefined;
+}
+
 /**
  * Extracts method parameter names from a parenthesized parameter list.
  *
@@ -954,13 +971,18 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 			}
 			let definition = readQualifiedName(tokens, qualifiedIndex);
 			let definitionToken = tokens[qualifiedIndex];
+			const operatorDefinition = value === 'def' ? readOperatorMethodName(tokens, qualifiedIndex) : undefined;
+			if (operatorDefinition) {
+				definition = operatorDefinition;
+				definitionToken = tokens[qualifiedIndex];
+			}
 			let params: string[] = [];
-			if (value === 'def' && tokens[definition.next]?.value === '.' && isNameToken(tokens[definition.next + 1])) {
+			if (!operatorDefinition && value === 'def' && tokens[definition.next]?.value === '.' && isNameToken(tokens[definition.next + 1])) {
 				const methodToken = tokens[definition.next + 1];
 				definition = { name: `${definition.name}.${methodToken.value}`, next: definition.next + 2 };
 				definitionToken = methodToken;
 			}
-			if (!isNameToken(definitionToken) || !definition.name) {
+			if (!operatorDefinition && !isNameToken(definitionToken) || !definition.name) {
 				pendingComments.length = 0;
 				continue;
 			}

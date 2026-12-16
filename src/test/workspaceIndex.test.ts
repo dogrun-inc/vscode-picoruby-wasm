@@ -1,6 +1,7 @@
 import * as assert from 'assert';
-import { rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
+import * as os from 'node:os';
 import * as vscode from 'vscode';
 import { WorkspaceIndex } from '../workspaceIndex';
 
@@ -153,6 +154,25 @@ suite('Workspace symbol index', () => {
 		} finally {
 			index.dispose();
 			rmSync(file, { force: true });
+		}
+	});
+
+	test('indexes Ruby documents opened outside the workspace without an edit', async () => {
+		const directory = mkdtempSync(path.join(os.tmpdir(), 'picoruby-workspace-index-'));
+		const file = path.join(directory, 'external.rb');
+		writeFileSync(file, 'external_value = 1');
+		const index = new WorkspaceIndex();
+
+		try {
+			await index.initialize();
+			const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+			await new Promise(resolve => setTimeout(resolve, 350));
+
+			assert.strictEqual(index.findSymbol(file, 1, 'external_value')?.inferredType, 'Integer');
+			assert.strictEqual(document.isDirty, false);
+		} finally {
+			index.dispose();
+			rmSync(directory, { recursive: true, force: true });
 		}
 	});
 

@@ -44,7 +44,7 @@ export class WorkspaceIndex implements vscode.Disposable {
 		this.disposables.push(
 			vscode.workspace.onDidChangeTextDocument(event => this.scheduleDocument(event.document)),
 			vscode.workspace.onDidOpenTextDocument(document => {
-				if (extensionOf(document.uri.fsPath) === '.html') {
+				if (rubyDocument(document)) {
 					this.scheduleDocument(document);
 				}
 			}),

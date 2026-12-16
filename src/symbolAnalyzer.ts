@@ -642,6 +642,11 @@ function isNewline(token: Token | undefined): boolean {
 	return token?.kind === 'newline' || token?.value === ';';
 }
 
+/** Returns whether the token at `index` is a keyword-shaped hash label. */
+function isKeywordLabel(tokens: Token[], index: number): boolean {
+	return tokens[index]?.kind === 'identifier' && tokens[index + 1]?.value === ':';
+}
+
 /**
  * Extracts method parameter names from a parenthesized parameter list.
  *
@@ -893,7 +898,9 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 		}
 		lineHasCode = true;
 
-		if (value === 'end' && !['.', '::'].includes(tokens[index - 1]?.value ?? '')) {
+		if (value === 'end' &&
+			!isKeywordLabel(tokens, index) &&
+			!['.', '::'].includes(tokens[index - 1]?.value ?? '')) {
 			pendingComments.length = 0;
 			for (let frameIndex = frames.length - 1; frameIndex > 0; frameIndex--) {
 				if (frames[frameIndex].closer === 'end') {
@@ -920,7 +927,9 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 			continue;
 		}
 
-		if (token.kind === 'identifier' && (value === 'class' || value === 'module' || value === 'def')) {
+		if (token.kind === 'identifier' &&
+			!isKeywordLabel(tokens, index) &&
+			(value === 'class' || value === 'module' || value === 'def')) {
 			const qualifiedIndex = index + 1;
 			if (value === 'class' && tokens[qualifiedIndex]?.value === '<<') {
 				const receiver = readQualifiedName(tokens, qualifiedIndex + 1);
@@ -1015,7 +1024,7 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 			continue;
 		}
 
-		if (token.kind === 'identifier' && CONTROL_KEYWORDS.has(value)) {
+		if (token.kind === 'identifier' && CONTROL_KEYWORDS.has(value) && !isKeywordLabel(tokens, index)) {
 			const hasPreviousCode = tokens.slice(lineStart, index).some(candidate =>
 				candidate.kind !== 'comment' && candidate.kind !== 'newline');
 			const previous = tokens[index - 1];

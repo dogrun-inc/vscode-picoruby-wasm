@@ -515,6 +515,21 @@ testSuite('Symbol analyzer', () => {
 		);
 	});
 
+	test('does not treat keyword hash labels as scope syntax', () => {
+		const source = [
+			'def configure',
+			'  options = { end: 1, class: 2, if: 3, do: 4 }',
+			'  after = true',
+			'end'
+		].join('\n');
+		const table = analyzeRubySource('keyword-labels.rb', source);
+		const method = child(table.rootScope, 'method', 'configure');
+
+		assert.deepStrictEqual(method.symbols.map(symbol => symbol.name), ['options', 'after']);
+		assert.strictEqual(method.endLine, 4);
+		assert.deepStrictEqual(table.rootScope.symbols.map(symbol => symbol.name), ['configure']);
+	});
+
 	test('tracks parenthesized conditional expressions as scoped control structures', () => {
 		const source = [
 			'def choose(ready, fallback)',

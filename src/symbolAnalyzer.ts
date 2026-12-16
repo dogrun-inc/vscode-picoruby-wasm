@@ -1050,7 +1050,7 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 			const hasPreviousCode = tokens.slice(lineStart, index).some(candidate =>
 				candidate.kind !== 'comment' && candidate.kind !== 'newline');
 			const previous = tokens[index - 1];
-			const postfix = hasPreviousCode && !['=', '('].includes(previous?.value ?? '');
+			const postfix = hasPreviousCode && !['=', '(', '[', ','].includes(previous?.value ?? '');
 			if (!postfix) {
 				const scope = activeScope();
 				frames.push({ scope, closer: 'end', createsScope: false, openedOnLine: token.line });

@@ -269,6 +269,36 @@ testSuite('Symbol analyzer', () => {
 		assert.strictEqual(service.symbols.find(symbol => symbol.name === 'service.charge?')?.column, 14);
 	});
 
+	test('records attached setter method suffixes without treating them as assignments', () => {
+		const source = [
+			'class Store',
+			'  def value=(new_value)',
+			'    @value = new_value',
+			'  end',
+			'  def self.cache=(new_cache)',
+			'    @@cache = new_cache',
+			'  end',
+			'end',
+			'def spaced = 1'
+		].join('\n');
+		const table = analyzeRubySource('setter-methods.rb', source);
+		const store = child(table.rootScope, 'class', 'Store');
+		const setter = store.symbols.find(symbol => symbol.name === 'value=');
+		const singletonSetter = store.symbols.find(symbol => symbol.name === 'self.cache=');
+		const spaced = table.rootScope.symbols.find(symbol => symbol.name === 'spaced');
+
+		assert.strictEqual(setter?.kind, 'method');
+		assert.deepStrictEqual(setter?.params, ['new_value']);
+		assert.strictEqual(singletonSetter?.kind, 'method');
+		assert.deepStrictEqual(singletonSetter?.params, ['new_cache']);
+		assert.strictEqual(store.symbols.find(symbol => symbol.name === 'value'), undefined);
+		assert.strictEqual(table.rootScope.symbols.find(symbol => symbol.name === 'new_value'), undefined);
+		assert.strictEqual(spaced?.kind, 'method');
+		assert.strictEqual(table.rootScope.symbols.find(symbol => symbol.name === 'spaced='), undefined);
+		assert.strictEqual(child(store, 'method', 'value=').endLine, 4);
+		assert.strictEqual(child(store, 'method', 'self.cache=').endLine, 7);
+	});
+
 	test('tracks singleton class scopes without closing their enclosing class early', () => {
 		const source = [
 			'class Example',

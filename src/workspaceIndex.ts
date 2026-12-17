@@ -193,7 +193,7 @@ export class WorkspaceIndex implements vscode.Disposable {
 		} else if (/^[A-Z]/.test(name)) {
 			return ['constant', 'class', 'module', 'method'];
 		}
-		return isSharedKind ? ['method'] : ['param', 'lvar', 'method'];
+		return isSharedKind ? ['method'] : ['lvar', 'param', 'method'];
 	}
 
 	/** Returns the innermost class, module, or global scope owning member variables. */

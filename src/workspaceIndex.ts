@@ -130,6 +130,9 @@ export class WorkspaceIndex implements vscode.Disposable {
 			return undefined;
 		}
 		const scopes = this.getScopeAt(filePath, line);
+		if (scopes.length === 0) {
+			return undefined;
+		}
 		const symbolKinds = this.getSymbolKinds(name);
 
 		let localsVisible = true;

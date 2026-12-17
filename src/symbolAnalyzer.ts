@@ -989,9 +989,14 @@ export function analyzeRubySource(filePath: string, source: string, lineOffset =
 			const scope = activeScope();
 			const rawComment = consumeComment(token.line);
 			let definitionName = definition.name;
-			if (value === 'def' && isMethodSuffix(tokens[definition.next])) {
-				definitionName += tokens[definition.next].value;
+			const suffix = tokens[definition.next];
+			const lastNameToken = tokens[definition.next - 1];
+			if (value === 'def' && (isMethodSuffix(suffix) ||
+				suffix?.value === '=' && lastNameToken.line === suffix.line &&
+				lastNameToken.column + lastNameToken.value.length === suffix.column)) {
+				definitionName += suffix.value;
 				definition.next++;
+				index = definition.next - 1;
 			}
 			const symbol: SymbolInfo = {
 				name: definitionName,

@@ -27,6 +27,8 @@ suite('Workspace symbol index', () => {
 			'  class_local = 2',
 			'  def run(argument)',
 			'    method_local = 3',
+			'    before_argument = argument',
+			'    argument = "reassigned"',
 			'    values.each do |item|',
 			'      block_local = item',
 			'      helper',
@@ -55,18 +57,21 @@ suite('Workspace symbol index', () => {
 			await new Promise(resolve => setTimeout(resolve, 350));
 
 			assert.strictEqual(index.findSymbol(file, 1, 'outer')?.kind, 'lvar');
-			assert.strictEqual(index.findSymbol(file, 9, 'argument')?.kind, 'param');
-			assert.strictEqual(index.findSymbol(file, 9, 'method_local')?.kind, 'lvar');
-			assert.strictEqual(index.findSymbol(file, 9, 'item')?.kind, 'param');
-			assert.strictEqual(index.findSymbol(file, 9, 'block_local')?.kind, 'lvar');
-			assert.strictEqual(index.findSymbol(file, 9, 'outer'), undefined);
-			assert.strictEqual(index.findSymbol(file, 9, 'class_local'), undefined);
-			assert.strictEqual(index.findSymbol(file, 9, 'helper')?.kind, 'method');
-			assert.strictEqual(index.findSymbol(file, 9, 'Example')?.kind, 'class');
-			assert.strictEqual(index.findSymbol(file, 16, 'Wallet.credit')?.kind, 'method');
-			assert.strictEqual(index.findSymbol(file, 18, 'Payments::Wallet.debit')?.kind, 'method');
-			assert.strictEqual(index.findSymbol(file, 20, 'Wallet::refund')?.kind, 'method');
-			assert.strictEqual(index.findSymbol(file, 22, 'Wallet')?.kind, 'class');
+			assert.strictEqual(index.findSymbol(file, 8, 'argument')?.kind, 'param');
+			assert.strictEqual(index.findSymbol(file, 9, 'argument')?.kind, 'lvar');
+			assert.strictEqual(index.findSymbol(file, 10, 'argument')?.kind, 'lvar');
+			assert.strictEqual(index.findSymbol(file, 10, 'argument')?.inferredType, 'String');
+			assert.strictEqual(index.findSymbol(file, 11, 'method_local')?.kind, 'lvar');
+			assert.strictEqual(index.findSymbol(file, 11, 'item')?.kind, 'param');
+			assert.strictEqual(index.findSymbol(file, 11, 'block_local')?.kind, 'lvar');
+			assert.strictEqual(index.findSymbol(file, 11, 'outer'), undefined);
+			assert.strictEqual(index.findSymbol(file, 11, 'class_local'), undefined);
+			assert.strictEqual(index.findSymbol(file, 11, 'helper')?.kind, 'method');
+			assert.strictEqual(index.findSymbol(file, 11, 'Example')?.kind, 'class');
+			assert.strictEqual(index.findSymbol(file, 18, 'Wallet.credit')?.kind, 'method');
+			assert.strictEqual(index.findSymbol(file, 20, 'Payments::Wallet.debit')?.kind, 'method');
+			assert.strictEqual(index.findSymbol(file, 22, 'Wallet::refund')?.kind, 'method');
+			assert.strictEqual(index.findSymbol(file, 24, 'Wallet')?.kind, 'class');
 		} finally {
 			index.dispose();
 			rmSync(file, { force: true });

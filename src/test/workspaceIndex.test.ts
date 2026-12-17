@@ -262,6 +262,8 @@ suite('Workspace symbol index', () => {
 			assert.strictEqual(index.findSymbol(file, 20, '@value'), undefined);
 			assert.strictEqual(index.findSymbol(file, 21, '@@shared'), undefined);
 			assert.strictEqual(index.findSymbol(file, 22, '@global_value'), undefined);
+			assert.strictEqual(index.findSymbol(file, 26, '@value'), undefined);
+			assert.strictEqual(index.findSymbol(file, 26, '@@shared'), undefined);
 		} finally {
 			index.dispose();
 			rmSync(file, { force: true });

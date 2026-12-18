@@ -151,6 +151,8 @@
     ]
   },
   "dependencies": {
+    "@bjorn3/browser_wasi_shim": "^0.4.2",
+    "@ruby/prism": "^2.3.0",
     "@vscode/debugadapter": "^1.68.0"
   },
   "devDependencies": {

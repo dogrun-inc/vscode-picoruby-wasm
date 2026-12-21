@@ -357,7 +357,7 @@ class PrismAnalyzer {
 			node.location.startOffset,
 			node.location.startOffset + node.location.length
 		);
-		const sourceName = /^\s*def\s+([^\s(]+)/.exec(header)?.[1];
+		const sourceName = /^\s*def\s+([^\s(;]+)/.exec(header)?.[1];
 		const definitionName = sourceName ?? (receiver ? qualifiedName : astName);
 		const name = definitionName.split(/::|\./).pop() ?? astName;
 		const nameLocation = locationAt(node, 'nameLoc') ?? locationAt(node, 'defKeywordLoc') ?? node.location;
@@ -575,8 +575,11 @@ class PrismAnalyzer {
 			versions.sort((left, right) => left.line - right.line);
 		}
 		symbolVersions.set(symbol, versions);
-		if (inferredType !== undefined) {
-			symbol.inferredType = inferredType;
+		const latestType = versions.at(-1)?.inferredType;
+		if (latestType === undefined) {
+			delete symbol.inferredType;
+		} else {
+			symbol.inferredType = latestType;
 		}
 	}
 
@@ -727,26 +730,32 @@ export async function analyzeHtmlRubySource(filePath: string, html: string): Pro
 	));
 
 	for (let index = 0; index < ranges.length; index++) {
-		const lineOffset = htmlLineMap.lineAt(ranges[index].start) - 1;
+		const range = ranges[index];
+		const prefixByteLength = Buffer.byteLength(html.slice(0, range.start), 'utf8');
+		const start = htmlLineMap.positionAt(prefixByteLength);
 		const tableRoot = tables[index].rootScope;
-		shiftScope(tableRoot, lineOffset);
+		shiftScope(tableRoot, start.line - 1, start.column);
 		root.symbols.push(...tableRoot.symbols);
 		root.children.push(...tableRoot.children);
 	}
 	return { filePath, rootScope: root };
 }
 
-/** Recursively adds an HTML line offset to a parsed embedded-Ruby scope tree. */
-function shiftScope(scope: ScopeNode, lineOffset: number): void {
+/** Recursively remaps an embedded-Ruby tree into its surrounding HTML source. */
+function shiftScope(scope: ScopeNode, lineOffset: number, firstLineColumnOffset: number): void {
 	scope.startLine += lineOffset;
 	scope.endLine += lineOffset;
 	for (const symbol of scope.symbols) {
+		const symbolStartsOnFirstLine = symbol.line === 1;
 		symbol.line += lineOffset;
+		if (symbolStartsOnFirstLine) {
+			symbol.column += firstLineColumnOffset;
+		}
 		for (const version of symbolVersions.get(symbol) ?? []) {
 			version.line += lineOffset;
 		}
 	}
 	for (const child of scope.children) {
-		shiftScope(child, lineOffset);
+		shiftScope(child, lineOffset, firstLineColumnOffset);
 	}
 }

@@ -89,6 +89,15 @@ export class WorkspaceIndex implements vscode.Disposable {
 					this.scheduleUri(change.newUri);
 				}
 			}),
+			vscode.workspace.onDidChangeWorkspaceFolders(event => {
+				for (const removed of event.removed) {
+					this.removeFolder(removed);
+				}
+				for (const added of event.added) {
+					void this.indexFolder(added)
+						.catch(error => console.warn(`Failed to index Ruby workspace folder "${added.uri.fsPath}":`, error));
+				}
+			}),
 			watcher,
 			watcher.onDidCreate(uri => this.scheduleUri(uri)),
 			watcher.onDidChange(uri => this.scheduleUri(uri)),
@@ -174,13 +183,14 @@ export class WorkspaceIndex implements vscode.Disposable {
 			return member;
 		}
 		const ownerKinds = sharedKinds.filter(kind => kind !== 'ivar' && kind !== 'cvar');
-		const currentFile = this.findInTree(table.rootScope, name, ownerKinds);
+		const ownerPath = this.namespacePath(scopes);
+		const currentFile = this.findInNamespace(table.rootScope, name, ownerKinds, ownerPath);
 		if (currentFile) {
 			return currentFile;
 		}
 		for (const [otherKey, otherTable] of this.tables) {
 			if (otherKey !== key) {
-				const symbol = this.findInTree(otherTable.rootScope, name, ownerKinds);
+				const symbol = this.findInNamespace(otherTable.rootScope, name, ownerKinds, ownerPath);
 				if (symbol) {
 					return symbol;
 				}
@@ -240,19 +250,89 @@ export class WorkspaceIndex implements vscode.Disposable {
 		return undefined;
 	}
 
-	/** Recursively searches a complete scope tree for an allowed symbol kind. */
-	private findInTree(scope: ScopeNode, name: string, kinds: SymbolKind[]): SymbolInfo | undefined {
+	/** Finds a shared symbol without crossing unrelated class or module namespaces. */
+	private findInNamespace(
+		scope: ScopeNode,
+		name: string,
+		kinds: SymbolKind[],
+		ownerPath: string[]
+	): SymbolInfo | undefined {
+		const global = this.findLatestByKind(scope.symbols, name, kinds);
+		if (global) {
+			return global;
+		}
+		if (/::|\./.test(name)) {
+			return this.findQualifiedInTree(scope, name, kinds);
+		}
+		for (let length = ownerPath.length; length > 0; length--) {
+			const matched = this.findNamespaceScope(scope, ownerPath.slice(0, length));
+			if (matched) {
+				const symbol = this.findLatestByKind(matched.symbols, name, kinds);
+				if (symbol) {
+					return symbol;
+				}
+			}
+		}
+		return undefined;
+	}
+
+	/** Recursively locates an exact qualified symbol, which is unambiguous by name. */
+	private findQualifiedInTree(
+		scope: ScopeNode,
+		name: string,
+		kinds: SymbolKind[]
+	): SymbolInfo | undefined {
 		const direct = this.findLatestByKind(scope.symbols, name, kinds);
 		if (direct) {
 			return direct;
 		}
 		for (const child of scope.children) {
-			const nested = this.findInTree(child, name, kinds);
+			const nested = this.findQualifiedInTree(child, name, kinds);
 			if (nested) {
 				return nested;
 			}
 		}
 		return undefined;
+	}
+
+	/** Resolves the class/module path for the active lexical scope. */
+	private namespacePath(scopes: ScopeNode[]): string[] {
+		const parts: string[] = [];
+		for (const scope of scopes) {
+			if ((scope.type === 'class' || scope.type === 'module') && scope.name && !scope.name.startsWith('<<')) {
+				const names = scope.name.split('::');
+				if (parts.length > 0 && names.length > 1 && names[0] !== parts[0]) {
+					parts.splice(0, parts.length, ...names);
+				} else {
+					parts.push(...names);
+				}
+			}
+		}
+		return [...new Set(parts)];
+	}
+
+	/** Finds a class/module scope matching an exact namespace path. */
+	private findNamespaceScope(root: ScopeNode, path: string[]): ScopeNode | undefined {
+		const find = (scope: ScopeNode, prefix: string[]): ScopeNode | undefined => {
+			for (const child of scope.children) {
+				if (child.type !== 'class' && child.type !== 'module') {
+					continue;
+				}
+				const childNames = child.name?.split('::') ?? [];
+				const candidate = childNames.length > 1
+					? childNames
+					: [...prefix, ...childNames];
+				if (candidate.length === path.length && candidate.every((part, index) => part === path[index])) {
+					return child;
+				}
+				const nested = find(child, candidate);
+				if (nested) {
+					return nested;
+				}
+			}
+			return undefined;
+		};
+		return find(root, []);
 	}
 
 	/** Debounces an update for an opened Ruby or HTML document. */
@@ -365,6 +445,27 @@ export class WorkspaceIndex implements vscode.Disposable {
 			this.pending.delete(key);
 		}
 		this.tables.delete(key);
+	}
+
+	/** Invalidates every cached and pending file below a removed workspace folder. */
+	private removeFolder(folder: vscode.WorkspaceFolder): void {
+		const root = fileKey(folder.uri.fsPath);
+		for (const key of [...this.tables.keys()]) {
+			if (key === root || key.startsWith(`${root}${path.sep}`)) {
+				this.remove(key);
+			}
+		}
+		for (const key of [...this.pending.keys()]) {
+			if (key === root || key.startsWith(`${root}${path.sep}`)) {
+				this.remove(key);
+			}
+		}
+	}
+
+	/** Indexes all eligible files below one newly added workspace folder. */
+	private async indexFolder(folder: vscode.WorkspaceFolder): Promise<void> {
+		const uris = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, '**/*.{rb,html}'));
+		await Promise.all(uris.map(uri => this.updateFile(uri)));
 	}
 
 	/** Advances the update generation for a normalized file key. */

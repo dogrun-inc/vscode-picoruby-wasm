@@ -147,6 +147,106 @@ suite('Prism symbol analyzer', () => {
 		assert.strictEqual(symbols[0].inferredType, 'Integer');
 	});
 
+	test('keeps the chronologically latest assignment type after deferred inference', async () => {
+		const source = [
+			'# @return [String]',
+			'def build',
+			'end',
+			'value = build',
+			'value = 42',
+			'value = unknown',
+			'last = 1'
+		].join('\n');
+		const table = await analyzeRubySource('latest-type.rb', source);
+		const value = table.rootScope.symbols.find(symbol => symbol.name === 'value');
+
+		assert.strictEqual(value?.line, 4);
+		assert.strictEqual(value?.inferredType, undefined);
+		assert.strictEqual(table.rootScope.symbols.find(symbol => symbol.name === 'last')?.inferredType, 'Integer');
+	});
+
+	test('extracts complete method names with separators, receivers, setters, and operators', async () => {
+		const source = [
+			'class Store',
+			'  def run; end',
+			'  def save!; end',
+			'  def value=(new_value); end',
+			'  def self.find?; end',
+			'  def Wallet.credit; end',
+			'  def [](key); end',
+			'  def +(other); end',
+			'end'
+		].join('\n');
+		const table = await analyzeRubySource('method-names.rb', source);
+		const store = child(table.rootScope, 'class', 'Store');
+
+		assert.deepStrictEqual(
+			store.symbols.filter(symbol => symbol.kind === 'method').map(symbol => symbol.name),
+			['run', 'save!', 'value=', 'self.find?', 'Wallet.credit', '[]', '+']
+		);
+		assert.deepStrictEqual(store.symbols.find(symbol => symbol.name === 'value=')?.params, ['new_value']);
+		assert.deepStrictEqual(store.children.map(scope => scope.name), [
+			'run',
+			'save!',
+			'value=',
+			'self.find?',
+			'Wallet.credit',
+			'[]',
+			'+'
+		]);
+	});
+
+	test('infers predicate and bang method returns with Prism method names', async () => {
+		const source = [
+			'# @return [User]',
+			'def current_user?',
+			'end',
+			'# @return [Record]',
+			'def save!',
+			'end',
+			'direct_predicate = current_user?',
+			'self_predicate = self.current_user?',
+			'direct_bang = save!',
+			'self_bang = self.save!'
+		].join('\n');
+		const table = await analyzeRubySource('predicate.rb', source);
+
+		assert.strictEqual(findSymbol(table.rootScope, 'direct_predicate')?.inferredType, 'User');
+		assert.strictEqual(findSymbol(table.rootScope, 'self_predicate')?.inferredType, 'User');
+		assert.strictEqual(findSymbol(table.rootScope, 'direct_bang')?.inferredType, 'Record');
+		assert.strictEqual(findSymbol(table.rootScope, 'self_bang')?.inferredType, 'Record');
+	});
+
+	test('preserves locations through Ruby literal and control syntax', async () => {
+		const source = [
+			'# 日本語',
+			'def render(text, values)',
+			'  literal = "end"',
+			'  quoted = :"first',
+			'second"',
+			'  pattern = /def\\/.+end/',
+			'  content = <<~SQL',
+			'    class Hidden',
+			'    end',
+			'  SQL',
+			'  values.each do |item|',
+			'    inside = item',
+			'  end',
+			'  after = 1',
+			'end'
+		].join('\n');
+		const table = await analyzeRubySource('literal-locations.rb', source);
+		const render = child(table.rootScope, 'method', 'render');
+		const block = child(render, 'block');
+
+		assert.strictEqual(render.endLine, 15);
+		assert.strictEqual(render.symbols.find(symbol => symbol.name === 'quoted')?.line, 4);
+		assert.strictEqual(render.symbols.find(symbol => symbol.name === 'after')?.line, 14);
+		assert.strictEqual(render.symbols.find(symbol => symbol.name === 'after')?.column, 2);
+		assert.deepStrictEqual(block.symbols.map(symbol => symbol.name), ['item', 'inside']);
+		assert.strictEqual(findSymbol(table.rootScope, 'Hidden'), undefined);
+	});
+
 	test('attaches only contiguous preceding comments', async () => {
 		const source = [
 			'# unrelated comment',
@@ -198,5 +298,25 @@ suite('Prism symbol analyzer', () => {
 		assert.strictEqual(extra.startLine, 8);
 		assert.strictEqual(extra.endLine, 9);
 		assert.strictEqual(findSymbol(table.rootScope, 'ignored'), undefined);
+	});
+
+	test('maps embedded Ruby UTF-8 line offsets and first-line UTF-16 columns', async () => {
+		const source = [
+			'<p>日本語🙂</p><script type="text/ruby">class Inline; end</script>',
+			'<script type="text/picoruby">',
+			'  module Next',
+			'  end',
+			'</script>'
+		].join('\n');
+		const table = await analyzeHtmlRubySource('inline.html', source);
+		const inline = table.rootScope.symbols.find(symbol => symbol.name === 'Inline');
+		const inlineScope = child(table.rootScope, 'class', 'Inline');
+		const next = child(table.rootScope, 'module', 'Next');
+
+		assert.strictEqual(inline?.line, 1);
+		assert.strictEqual(inline?.column, source.indexOf('class Inline') + 'class '.length);
+		assert.strictEqual(inlineScope.startLine, 1);
+		assert.strictEqual(next.startLine, 3);
+		assert.strictEqual(next.endLine, 4);
 	});
 });

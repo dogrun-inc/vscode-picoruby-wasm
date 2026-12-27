@@ -247,6 +247,72 @@ suite('Prism symbol analyzer', () => {
 		assert.strictEqual(findSymbol(table.rootScope, 'Hidden'), undefined);
 	});
 
+	test('creates an isolated scope for arrow lambda parameters and assignments', async () => {
+		const source = [
+			'class Handler',
+			'  outside = 1',
+			'  handler = ->(argument, keyword: true, **options, &block) {',
+			'    inner = argument',
+			'    outside = 2',
+			'  }',
+			'end'
+		].join('\n');
+		const table = await analyzeRubySource('lambda.rb', source);
+		const handlerClass = child(table.rootScope, 'class', 'Handler');
+		const lambda = child(handlerClass, 'block');
+
+		assert.deepStrictEqual(
+			lambda.symbols.map(symbol => symbol.name),
+			['argument', 'keyword', 'options', 'block', 'inner']
+		);
+		assert.strictEqual(lambda.symbols.find(symbol => symbol.name === 'argument')?.kind, 'param');
+		assert.strictEqual(lambda.symbols.find(symbol => symbol.name === 'inner')?.line, 4);
+		assert.deepStrictEqual(handlerClass.symbols.map(symbol => symbol.name), ['outside', 'handler']);
+		assert.strictEqual(handlerClass.symbols.find(symbol => symbol.name === 'outside')?.inferredType, 'Integer');
+	});
+
+	test('uses Prism target depth for local variables in parallel assignments', async () => {
+		const source = [
+			'def update(items, pair)',
+			'  value = 1',
+			'  items.each do',
+			'    value, fresh = pair',
+			'  end',
+			'end'
+		].join('\n');
+		const table = await analyzeRubySource('parallel-assignment.rb', source);
+		const update = child(table.rootScope, 'method', 'update');
+		const block = child(update, 'block');
+
+		assert.ok(update.symbols.some(symbol => symbol.name === 'value'));
+		assert.strictEqual(update.symbols.filter(symbol => symbol.name === 'value').length, 1);
+		assert.strictEqual(block.symbols.find(symbol => symbol.name === 'value'), undefined);
+		assert.deepStrictEqual(block.symbols.map(symbol => symbol.name), ['fresh']);
+		assert.strictEqual(block.symbols.find(symbol => symbol.name === 'fresh')?.kind, 'lvar');
+	});
+
+	test('separates class-object instance variables from instance-method variables', async () => {
+		const source = [
+			'class Store',
+			'  @value = 1',
+			'  def self.class_reader',
+			'    @singleton = :class',
+			'  end',
+			'  def instance_reader',
+			'    @value = "instance"',
+			'  end',
+			'end'
+		].join('\n');
+		const table = await analyzeRubySource('instance-variables.rb', source);
+		const store = child(table.rootScope, 'class', 'Store');
+		const classReader = child(store, 'method', 'self.class_reader');
+		const instanceReader = child(store, 'method', 'instance_reader');
+
+		assert.strictEqual(store.symbols.find(symbol => symbol.name === '@value')?.inferredType, 'Integer');
+		assert.strictEqual(classReader.symbols.find(symbol => symbol.name === '@singleton')?.inferredType, 'Symbol');
+		assert.strictEqual(instanceReader.symbols.find(symbol => symbol.name === '@value')?.inferredType, 'String');
+	});
+
 	test('attaches only contiguous preceding comments', async () => {
 		const source = [
 			'# unrelated comment',

@@ -66,10 +66,39 @@ suite('Prism workspace symbol index', () => {
 
 		try {
 			await updateFile(index, vscode.Uri.file(file));
-			assert.strictEqual(index.findSymbol(file, 5, '@value')?.inferredType, 'Integer');
+			assert.strictEqual(index.findSymbol(file, 5, '@value'), undefined);
 			assert.strictEqual(index.findSymbol(file, 5, 'outer'), undefined);
 			assert.strictEqual(index.findSymbol(file, 10, '@value'), undefined);
 			assert.strictEqual(index.findSymbol(file, 11, 'local'), undefined);
+		} finally {
+			index.dispose();
+		}
+	});
+
+	test('keeps class-object and instance-method variables separate', async () => {
+		const file = path.join(root, 'workspace-index-instance-receiver.rb');
+		const source = [
+			'class Store',
+			'  @class_value = 1',
+			'  def self.class_read',
+			'    @class_value',
+			'  end',
+			'  def first',
+			'    @instance_value = "first"',
+			'  end',
+			'  def second',
+			'    @instance_value',
+			'    @class_value',
+			'  end',
+			'end'
+		].join('\n');
+		const index = new WorkspaceIndex(async () => Buffer.from(source));
+
+		try {
+			await updateFile(index, vscode.Uri.file(file));
+			assert.strictEqual(index.findSymbol(file, 4, '@class_value')?.inferredType, 'Integer');
+			assert.strictEqual(index.findSymbol(file, 10, '@instance_value')?.inferredType, 'String');
+			assert.strictEqual(index.findSymbol(file, 11, '@class_value'), undefined);
 		} finally {
 			index.dispose();
 		}

@@ -305,6 +305,7 @@ class PrismAnalyzer {
 			case 'DefNode':
 				this.visitMethod(node);
 				return;
+			case 'LambdaNode':
 			case 'BlockNode':
 				this.visitBlock(node);
 				return;

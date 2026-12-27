@@ -174,4 +174,33 @@ suite('Prism workspace symbol index', () => {
 			index.dispose();
 		}
 	});
+
+	test('invalidates an in-flight first read below a removed workspace folder', async () => {
+		const removedRoot = path.join(root, 'workspace-removed-in-flight');
+		const file = path.join(removedRoot, 'removed.rb');
+		let release: (() => void) | undefined;
+		const gate = new Promise<void>(resolve => { release = resolve; });
+		const index = new WorkspaceIndex(async () => {
+			await gate;
+			return Buffer.from('stale = 1');
+		});
+		const operation = Reflect.get(index, 'removeFolder') as (folder: vscode.WorkspaceFolder) => void;
+
+		try {
+			const pendingRead = updateFile(index, vscode.Uri.file(file));
+			Reflect.apply(operation, index, [{
+				uri: vscode.Uri.file(removedRoot),
+				name: 'removed-in-flight',
+				index: 1
+			}]);
+			release?.();
+			await pendingRead;
+
+			assert.strictEqual(index.findSymbol(file, 1, 'stale'), undefined);
+			assert.deepStrictEqual(index.getScopeAt(file, 1), []);
+		} finally {
+			release?.();
+			index.dispose();
+		}
+	});
 });

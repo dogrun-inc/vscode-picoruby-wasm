@@ -450,12 +450,7 @@ export class WorkspaceIndex implements vscode.Disposable {
 	/** Invalidates every cached and pending file below a removed workspace folder. */
 	private removeFolder(folder: vscode.WorkspaceFolder): void {
 		const root = fileKey(folder.uri.fsPath);
-		for (const key of [...this.tables.keys()]) {
-			if (key === root || key.startsWith(`${root}${path.sep}`)) {
-				this.remove(key);
-			}
-		}
-		for (const key of [...this.pending.keys()]) {
+		for (const key of new Set([...this.tables.keys(), ...this.pending.keys(), ...this.generations.keys()])) {
 			if (key === root || key.startsWith(`${root}${path.sep}`)) {
 				this.remove(key);
 			}

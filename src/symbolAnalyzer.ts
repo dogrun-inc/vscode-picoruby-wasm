@@ -440,6 +440,7 @@ class PrismAnalyzer {
 		} else if (kind === 'LocalVariableTargetNode') {
 			symbolKind = 'lvar';
 			name = stringAt(node, 'name');
+			targetScope = this.localScope(numberAt(node, 'depth') ?? 0);
 		} else if (kind === 'InstanceVariableTargetNode') {
 			symbolKind = 'ivar';
 			name = stringAt(node, 'name');

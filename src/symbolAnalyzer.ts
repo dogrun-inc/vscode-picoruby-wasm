@@ -423,7 +423,7 @@ class PrismAnalyzer {
 		} else if (INSTANCE_WRITE_KINDS.has(kind)) {
 			symbolKind = 'ivar';
 			name = stringAt(node, 'name');
-			targetScope = this.variableOwner();
+			targetScope = this.instanceVariableOwner();
 		} else if (CLASS_WRITE_KINDS.has(kind)) {
 			symbolKind = 'cvar';
 			name = stringAt(node, 'name');
@@ -444,7 +444,7 @@ class PrismAnalyzer {
 		} else if (kind === 'InstanceVariableTargetNode') {
 			symbolKind = 'ivar';
 			name = stringAt(node, 'name');
-			targetScope = this.variableOwner();
+			targetScope = this.instanceVariableOwner();
 		} else if (kind === 'ClassVariableTargetNode') {
 			symbolKind = 'cvar';
 			name = stringAt(node, 'name');
@@ -659,6 +659,12 @@ class PrismAnalyzer {
 	/** Returns the innermost class or module that owns instance/class variables. */
 	private variableOwner(): ScopeNode {
 		return [...this.scopes].reverse().find(scope => scope.type === 'class' || scope.type === 'module') ?? this.scopes[0];
+	}
+
+	/** Keeps class-object and ordinary instance receiver variables in separate scopes. */
+	private instanceVariableOwner(): ScopeNode {
+		const method = [...this.scopes].reverse().find(scope => scope.type === 'method');
+		return method ?? this.variableOwner();
 	}
 
 	/** Collects comment lines immediately preceding a definition without gaps. */

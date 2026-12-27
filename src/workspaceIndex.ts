@@ -155,12 +155,16 @@ export class WorkspaceIndex implements vscode.Disposable {
 		}
 
 		const kinds = this.kindsFor(name);
+		const owner = [...scopes].reverse().find(scope => scope.type === 'class' || scope.type === 'module') ?? scopes[0];
+		const receiver = this.variableReceiver(scopes, owner);
 		let localVisible = true;
 		let memberVisible = true;
+		let instanceMemberVisible = true;
 		for (const scope of [...scopes].reverse()) {
 			const visibleKinds = kinds.filter(kind =>
 				(localVisible || kind !== 'lvar' && kind !== 'param') &&
-				(memberVisible || kind !== 'ivar' && kind !== 'cvar')
+				(memberVisible || kind !== 'ivar' && kind !== 'cvar') &&
+				(instanceMemberVisible || kind !== 'ivar')
 			);
 			const visible = scope.symbols.filter(symbol =>
 				(symbol.kind !== 'lvar' && symbol.kind !== 'param') || symbol.line <= line);
@@ -171,14 +175,20 @@ export class WorkspaceIndex implements vscode.Disposable {
 			if (['method', 'class', 'module'].includes(scope.type)) {
 				localVisible = false;
 			}
+			if (scope.type === 'method' && receiver !== 'self') {
+				instanceMemberVisible = false;
+			}
 			if (scope.type === 'class' || scope.type === 'module') {
 				memberVisible = false;
 			}
 		}
 
 		const sharedKinds = this.kindsFor(name, true);
-		const owner = [...scopes].reverse().find(scope => scope.type === 'class' || scope.type === 'module') ?? scopes[0];
-		const member = this.findInOwner(owner, name, sharedKinds.filter(kind => kind === 'ivar' || kind === 'cvar'));
+		const memberKinds = sharedKinds.filter(kind => kind === 'cvar');
+		const receiverKinds = sharedKinds.filter(kind => kind === 'ivar');
+		const member = receiverKinds.length > 0
+			? this.findInstanceVariable(owner, name, this.variableReceiver(scopes, owner))
+			: this.findInOwner(owner, name, memberKinds);
 		if (member) {
 			return member;
 		}
@@ -248,6 +258,54 @@ export class WorkspaceIndex implements vscode.Disposable {
 			}
 		}
 		return undefined;
+	}
+
+	/** Searches instance variables only among methods with a compatible receiver. */
+	private findInstanceVariable(owner: ScopeNode, name: string, receiver: string): SymbolInfo | undefined {
+		if (receiver === 'self') {
+			const direct = this.findLatestByKind(owner.symbols, name, ['ivar']);
+			if (direct) {
+				return direct;
+			}
+		}
+		const visit = (scope: ScopeNode): SymbolInfo | undefined => {
+			for (const child of scope.children) {
+				if (child.type === 'class' || child.type === 'module') {
+					continue;
+				}
+				if (child.type === 'method' && this.methodReceiver(child, owner) === receiver) {
+					const direct = this.findLatestByKind(child.symbols, name, ['ivar']);
+					if (direct) {
+						return direct;
+					}
+				}
+				const nested = visit(child);
+				if (nested) {
+					return nested;
+				}
+			}
+			return undefined;
+		};
+		return visit(owner);
+	}
+
+	/** Returns the receiver category of the active lexical lookup scope. */
+	private variableReceiver(scopes: ScopeNode[], owner: ScopeNode): string {
+		const method = [...scopes].reverse().find(scope => scope.type === 'method');
+		return method ? this.methodReceiver(method, owner) : 'self';
+	}
+
+	/** Classifies a method as instance-level or by its singleton receiver. */
+	private methodReceiver(method: ScopeNode, owner: ScopeNode): string {
+		const name = method.name ?? '';
+		const dot = name.lastIndexOf('.');
+		const separator = name.lastIndexOf('::');
+		const index = Math.max(dot, separator);
+		if (index < 0) {
+			return 'instance';
+		}
+		const receiver = name.slice(0, index);
+		return receiver === 'self' || receiver === owner.name ? 'self' : `receiver:${receiver}`;
 	}
 
 	/** Finds a shared symbol without crossing unrelated class or module namespaces. */

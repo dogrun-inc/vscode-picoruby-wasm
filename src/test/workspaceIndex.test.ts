@@ -157,6 +157,37 @@ suite('Prism workspace symbol index', () => {
 		}
 	});
 
+	test('prefers matching namespaces across files over current-file globals', async () => {
+		const first = path.join(root, 'workspace-index-global.rb');
+		const second = path.join(root, 'workspace-index-shared.rb');
+		const contents = new Map([
+			[first, [
+				'TOKEN = 1',
+				'module Shared',
+				'  def read',
+				'    TOKEN',
+				'  end',
+				'end'
+			].join('\n')],
+			[second, [
+				'module Shared',
+				'  TOKEN = "namespaced"',
+				'end'
+			].join('\n')]
+		]);
+		const index = new WorkspaceIndex(async uri =>
+			Buffer.from(contents.get(uri.fsPath) ?? '')
+		);
+
+		try {
+			await updateFile(index, vscode.Uri.file(first));
+			await updateFile(index, vscode.Uri.file(second));
+			assert.strictEqual(index.findSymbol(first, 4, 'TOKEN')?.inferredType, 'String');
+		} finally {
+			index.dispose();
+		}
+	});
+
 	test('does not let stale disk reads overwrite a newer document', async () => {
 		const file = path.join(root, 'workspace-index-race.rb');
 		let release: (() => void) | undefined;

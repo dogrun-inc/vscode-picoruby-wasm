@@ -156,6 +156,7 @@ export class WorkspaceIndex implements vscode.Disposable {
 
 		const kinds = this.kindsFor(name);
 		const owner = [...scopes].reverse().find(scope => scope.type === 'class' || scope.type === 'module') ?? scopes[0];
+		const ownerPath = this.namespacePath(scopes);
 		const receiver = this.variableReceiver(scopes, owner);
 		let localVisible = true;
 		let memberVisible = true;
@@ -168,9 +169,13 @@ export class WorkspaceIndex implements vscode.Disposable {
 			);
 			const visible = scope.symbols.filter(symbol =>
 				(symbol.kind !== 'lvar' && symbol.kind !== 'param') || symbol.line <= line);
-			const symbol = this.findLatestByKind(visible, name, visibleKinds, line);
-			if (symbol) {
-				return symbol;
+			const deferGlobalConstant = scope.type === 'global' &&
+				ownerPath.length > 0 && !name.includes('::') && /^[A-Z]/.test(name);
+			if (!deferGlobalConstant) {
+				const symbol = this.findLatestByKind(visible, name, visibleKinds, line);
+				if (symbol) {
+					return symbol;
+				}
 			}
 			if (['method', 'class', 'module'].includes(scope.type)) {
 				localVisible = false;
@@ -193,17 +198,23 @@ export class WorkspaceIndex implements vscode.Disposable {
 			return member;
 		}
 		const ownerKinds = sharedKinds.filter(kind => kind !== 'ivar' && kind !== 'cvar');
-		const ownerPath = this.namespacePath(scopes);
-		const currentFile = this.findInNamespace(table.rootScope, name, ownerKinds, ownerPath);
-		if (currentFile) {
-			return currentFile;
-		}
-		for (const [otherKey, otherTable] of this.tables) {
-			if (otherKey !== key) {
-				const symbol = this.findInNamespace(otherTable.rootScope, name, ownerKinds, ownerPath);
+		const tables = [
+			[key, table],
+			...[...this.tables].filter(([otherKey]) => otherKey !== key)
+		] as [string, FileSymbolTable][];
+		for (let length = ownerPath.length; length > 0; length--) {
+			const path = ownerPath.slice(0, length);
+			for (const [, candidate] of tables) {
+				const symbol = this.findInNamespace(candidate.rootScope, name, ownerKinds, path);
 				if (symbol) {
 					return symbol;
 				}
+			}
+		}
+		for (const [, candidate] of tables) {
+			const symbol = this.findLatestByKind(candidate.rootScope.symbols, name, ownerKinds);
+			if (symbol) {
+				return symbol;
 			}
 		}
 		return undefined;
@@ -315,10 +326,6 @@ export class WorkspaceIndex implements vscode.Disposable {
 		kinds: SymbolKind[],
 		ownerPath: string[]
 	): SymbolInfo | undefined {
-		const global = this.findLatestByKind(scope.symbols, name, kinds);
-		if (global) {
-			return global;
-		}
 		if (/::|\./.test(name)) {
 			return this.findQualifiedInTree(scope, name, kinds);
 		}

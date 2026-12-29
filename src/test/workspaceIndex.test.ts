@@ -230,6 +230,30 @@ suite('Prism workspace symbol index', () => {
 		}
 	});
 
+	test('searches every reopening of a matching namespace', async () => {
+		const file = path.join(root, 'workspace-index-reopened.rb');
+		const source = [
+			'module Shared',
+			'end',
+			'module Shared',
+			'  TOKEN = 1',
+			'end',
+			'module Shared',
+			'  def read',
+			'    TOKEN',
+			'  end',
+			'end'
+		].join('\n');
+		const index = new WorkspaceIndex(async () => Buffer.from(source));
+
+		try {
+			await updateFile(index, vscode.Uri.file(file));
+			assert.strictEqual(index.findSymbol(file, 8, 'TOKEN')?.inferredType, 'Integer');
+		} finally {
+			index.dispose();
+		}
+	});
+
 	test('does not let stale disk reads overwrite a newer document', async () => {
 		const file = path.join(root, 'workspace-index-race.rb');
 		let release: (() => void) | undefined;

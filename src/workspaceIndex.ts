@@ -339,8 +339,7 @@ export class WorkspaceIndex implements vscode.Disposable {
 			return this.findQualifiedInTree(scope, name, kinds);
 		}
 		for (let length = ownerPath.length; length > 0; length--) {
-			const matched = this.findNamespaceScope(scope, ownerPath.slice(0, length));
-			if (matched) {
+			for (const matched of [...this.findNamespaceScopes(scope, ownerPath.slice(0, length))].reverse()) {
 				const symbol = this.findLatestByKind(matched.symbols, name, kinds);
 				if (symbol) {
 					return symbol;
@@ -404,25 +403,23 @@ export class WorkspaceIndex implements vscode.Disposable {
 		return parts;
 	}
 
-	/** Finds a class/module scope matching an exact namespace path. */
-	private findNamespaceScope(root: ScopeNode, path: string[]): ScopeNode | undefined {
-		const find = (scope: ScopeNode, prefix: string[]): ScopeNode | undefined => {
+	/** Finds every class/module scope matching an exact namespace path. */
+	private findNamespaceScopes(root: ScopeNode, path: string[]): ScopeNode[] {
+		const matches: ScopeNode[] = [];
+		const find = (scope: ScopeNode, prefix: string[]): void => {
 			for (const child of scope.children) {
 				if (child.type !== 'class' && child.type !== 'module') {
 					continue;
 				}
 				const candidate = this.childNamespace(prefix, child.name);
 				if (candidate.length === path.length && candidate.every((part, index) => part === path[index])) {
-					return child;
+					matches.push(child);
 				}
-				const nested = find(child, candidate);
-				if (nested) {
-					return nested;
-				}
+				find(child, candidate);
 			}
-			return undefined;
 		};
-		return find(root, []);
+		find(root, []);
+		return matches;
 	}
 
 	/** Builds a child namespace while preserving qualified and repeated components. */

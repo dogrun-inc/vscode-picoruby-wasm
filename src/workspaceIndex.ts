@@ -202,6 +202,15 @@ export class WorkspaceIndex implements vscode.Disposable {
 			[key, table],
 			...[...this.tables].filter(([otherKey]) => otherKey !== key)
 		] as [string, FileSymbolTable][];
+		if (name.includes('::')) {
+			for (const [, candidate] of tables) {
+				const symbol = this.findQualifiedInTree(candidate.rootScope, name, ownerKinds);
+				if (symbol) {
+					return symbol;
+				}
+			}
+			return undefined;
+		}
 		for (let length = ownerPath.length; length > 0; length--) {
 			const path = ownerPath.slice(0, length);
 			for (const [, candidate] of tables) {
@@ -345,14 +354,35 @@ export class WorkspaceIndex implements vscode.Disposable {
 	private findQualifiedInTree(
 		scope: ScopeNode,
 		name: string,
-		kinds: SymbolKind[]
+		kinds: SymbolKind[],
+		namespace: string[] = []
 	): SymbolInfo | undefined {
-		const direct = this.findLatestByKind(scope.symbols, name, kinds);
-		if (direct) {
-			return direct;
+		for (const kind of kinds) {
+			const symbol = [...scope.symbols].reverse().find(candidate => {
+				if (candidate.kind !== kind) {
+					return false;
+				}
+				const qualifiedName = candidate.name.includes('::')
+					? candidate.name
+					: [...namespace, candidate.name].join('::');
+				return candidate.name === name || qualifiedName === name;
+			});
+			if (symbol) {
+				return symbol;
+			}
 		}
 		for (const child of scope.children) {
-			const nested = this.findQualifiedInTree(child, name, kinds);
+			if (child.type !== 'class' && child.type !== 'module') {
+				continue;
+			}
+			const nested = this.findQualifiedInTree(
+				child,
+				name,
+				kinds,
+				child.name?.includes('::')
+					? child.name.split('::')
+					: [...namespace, ...(child.name?.split('::') ?? [])]
+			);
 			if (nested) {
 				return nested;
 			}

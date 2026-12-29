@@ -188,6 +188,29 @@ suite('Prism workspace symbol index', () => {
 		}
 	});
 
+	test('resolves qualified names assembled from nested namespace scopes', async () => {
+		const file = path.join(root, 'workspace-index-qualified.rb');
+		const source = [
+			'module A',
+			'  class B',
+			'  end',
+			'end',
+			'class Explicit::Record',
+			'end',
+			'A::B',
+			'Explicit::Record'
+		].join('\n');
+		const index = new WorkspaceIndex(async () => Buffer.from(source));
+
+		try {
+			await updateFile(index, vscode.Uri.file(file));
+			assert.strictEqual(index.findSymbol(file, 7, 'A::B')?.kind, 'class');
+			assert.strictEqual(index.findSymbol(file, 8, 'Explicit::Record')?.kind, 'class');
+		} finally {
+			index.dispose();
+		}
+	});
+
 	test('does not let stale disk reads overwrite a newer document', async () => {
 		const file = path.join(root, 'workspace-index-race.rb');
 		let release: (() => void) | undefined;

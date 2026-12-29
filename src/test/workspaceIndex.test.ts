@@ -211,6 +211,25 @@ suite('Prism workspace symbol index', () => {
 		}
 	});
 
+	test('preserves repeated and explicitly qualified namespace components', async () => {
+		const first = path.join(root, 'workspace-index-repeated-use.rb');
+		const second = path.join(root, 'workspace-index-repeated-definition.rb');
+		const index = new WorkspaceIndex(async uri => Buffer.from(
+			uri.fsPath === first
+				? 'module A\n  module A\n    def read\n      TOKEN\n    end\n  end\nend'
+				: 'module A\n  module A\n    TOKEN = 1\n  end\nend\nmodule A::B\n  ITEM = 2\nend'
+		));
+
+		try {
+			await updateFile(index, vscode.Uri.file(first));
+			await updateFile(index, vscode.Uri.file(second));
+			assert.strictEqual(index.findSymbol(first, 4, 'TOKEN')?.inferredType, 'Integer');
+			assert.strictEqual(index.findSymbol(second, 7, 'A::B::ITEM')?.kind, 'constant');
+		} finally {
+			index.dispose();
+		}
+	});
+
 	test('does not let stale disk reads overwrite a newer document', async () => {
 		const file = path.join(root, 'workspace-index-race.rb');
 		let release: (() => void) | undefined;

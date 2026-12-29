@@ -379,9 +379,7 @@ export class WorkspaceIndex implements vscode.Disposable {
 				child,
 				name,
 				kinds,
-				child.name?.includes('::')
-					? child.name.split('::')
-					: [...namespace, ...(child.name?.split('::') ?? [])]
+				this.childNamespace(namespace, child.name)
 			);
 			if (nested) {
 				return nested;
@@ -396,14 +394,14 @@ export class WorkspaceIndex implements vscode.Disposable {
 		for (const scope of scopes) {
 			if ((scope.type === 'class' || scope.type === 'module') && scope.name && !scope.name.startsWith('<<')) {
 				const names = scope.name.split('::');
-				if (parts.length > 0 && names.length > 1 && names[0] !== parts[0]) {
+				if (names.length > 1) {
 					parts.splice(0, parts.length, ...names);
 				} else {
 					parts.push(...names);
 				}
 			}
 		}
-		return [...new Set(parts)];
+		return parts;
 	}
 
 	/** Finds a class/module scope matching an exact namespace path. */
@@ -413,10 +411,7 @@ export class WorkspaceIndex implements vscode.Disposable {
 				if (child.type !== 'class' && child.type !== 'module') {
 					continue;
 				}
-				const childNames = child.name?.split('::') ?? [];
-				const candidate = childNames.length > 1
-					? childNames
-					: [...prefix, ...childNames];
+				const candidate = this.childNamespace(prefix, child.name);
 				if (candidate.length === path.length && candidate.every((part, index) => part === path[index])) {
 					return child;
 				}
@@ -428,6 +423,12 @@ export class WorkspaceIndex implements vscode.Disposable {
 			return undefined;
 		};
 		return find(root, []);
+	}
+
+	/** Builds a child namespace while preserving qualified and repeated components. */
+	private childNamespace(prefix: string[], name: string | undefined): string[] {
+		const names = name?.split('::') ?? [];
+		return names.length > 1 ? names : [...prefix, ...names];
 	}
 
 	/** Debounces an update for an opened Ruby or HTML document. */

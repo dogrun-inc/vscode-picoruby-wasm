@@ -4,6 +4,10 @@ All notable changes to the PicoRuby WASM extension are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Prism WASM-based workspace indexing for Ruby scopes, symbols, comments, and basic inferred types, including Ruby embedded in HTML scripts
+
 ## [0.4.0] - 2026-11-20
 
 ### Added

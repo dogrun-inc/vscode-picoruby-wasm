@@ -10,6 +10,7 @@ src/**
 **/tsconfig.json
 **/eslint.config.mjs
 **/*.ts
+!node_modules/@ruby/prism/src/prism.wasm
 
 # PicoRuby artifacts
 **/*.br
